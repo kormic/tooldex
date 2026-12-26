@@ -1,0 +1,30 @@
+# Go binaries and test artifacts
+/bin/
+/tooldex
+*.test
+*.prof
+/coverage/
+/coverage.out
+/coverage.html
+/coverage.txt
+
+# Local environment and private keys
+.env
+.env.*
+!.env.example
+*.pem
+*.key
+*.p12
+*.pfx
+
+# Local inventory exports can contain hostnames and absolute paths
+/snapshot*.json
+/tooldex*.json
+
+# Editor, OS, and log files
+.idea/
+.vscode/
+*.swp
+*~
+.DS_Store
+*.log

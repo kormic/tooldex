@@ -1,0 +1,249 @@
+# ToolDex
+
+ToolDex is a read-only Linux TUI and JSON snapshot tool that answers one
+question: **which development tools are installed system-wide or user-globally
+on this machine, and how?**
+
+It is written in Go with [Bubble Tea](https://github.com/charmbracelet/bubbletea)
+and Lip Gloss, and builds as a single static binary.
+
+## Scope (v1)
+
+- **Inventory only.** ToolDex never installs, removes, upgrades, or switches
+  versions.
+- **Current state only.** It collects a fresh snapshot on each run and writes
+  nothing to disk.
+- **System and user-global locations only.** It does not read project
+  manifests, lockfiles, `node_modules`, container images, or project folders.
+- **Fedora first.** RPM/DNF package data and Flatpak applications are the
+  first-class package-manager probes. The platform and probe layers are
+  separated so other package managers can be added as adapters later.
+
+## Catalog
+
+The snapshot always contains every cataloged tool, including tools with no
+detected installation. The built-in catalog covers:
+
+- JavaScript/TypeScript: Node.js, Bun, Deno, npm, pnpm, Yarn, Corepack,
+  TypeScript, Angular CLI, Vue CLI, Create React App, Vite
+- Python: Python, pip, pipx, uv
+- Language toolchains: Go, Rust, Cargo, .NET, Java, Kotlin, Scala, Maven,
+  Gradle, Ruby, PHP, Elixir, Erlang/OTP, Zig, Julia, Swift, Lua
+- Version managers: nvm, fnm, Volta, asdf, mise, pyenv, rustup
+- Containers: Docker, Podman
+- AI: Ollama, OpenCode, OpenAI Codex CLI, Claude Code, Hermes Agent, Pi Coding
+  Agent, Gemini CLI, GitHub Copilot CLI, Qwen Code, Aider, Goose, Crush, Cline,
+  Amp, Droid
+- Version control: Git, GitHub CLI
+- Editors / IDEs: Visual Studio Code, Cursor, VSCodium, Zed, Neovim, Emacs,
+  Helix, JetBrains IntelliJ IDEA, PyCharm, WebStorm, GoLand, PhpStorm,
+  RubyMine, CLion, Rider, DataGrip, RustRover, Aqua, Android Studio, and
+  JetBrains Toolbox
+- API clients: Postman, Bruno, Insomnia, Yaak, HTTPie, xh, grpcurl
+
+React and Vue count only when installed as global command-line tools
+(`create-react-app`, `@vue/cli`); project-local framework dependencies do not.
+Development-only global frameworks such as `react` itself are not treated as
+dev tools.
+
+## Install and build
+
+Requires Go 1.24 or newer.
+
+```sh
+make build          # produces bin/tooldex
+./bin/tooldex       # launch the TUI
+```
+
+Or without Make:
+
+```sh
+gofmt -w cmd internal
+go vet ./...
+go test ./...
+CGO_ENABLED=0 go build -ldflags "-s -w -X main.version=0.1.0" -o bin/tooldex ./cmd/tooldex
+```
+
+## Usage
+
+```sh
+tooldex            # interactive TUI
+tooldex --json     # print the full snapshot as JSON to stdout
+tooldex --version
+tooldex --help
+```
+
+`tooldex --json` performs one scan and exits. It never enters the TUI, never
+queries remote registries or package indexes, and never executes
+package-manager mutating commands.
+
+### TUI keys
+
+| Key | Action |
+| --- | --- |
+| `1`, `2`, `3`, `tab`, `shift+tab` | Overview, Tools, Issues |
+| `up`/`down`, `j`/`k`, `pgup`/`pgdown`, `g`/`G` | Move or scroll |
+| `enter` | Open tool detail from Tools; open Tools from Overview |
+| `esc` / `backspace` | Close detail, leave search, or clear filters |
+| `/` | Search the current list |
+| `f` / `F` | Cycle category filter forward/backward |
+| `a` | Toggle between installed tools only and the whole catalog |
+| `r` | Rescan with a fresh snapshot |
+| `q`, `ctrl+c` | Quit |
+
+Search matches names, IDs, aliases, categories, descriptions, versions,
+managers, packages, paths, and service states. If a rescan fails, the previous
+snapshot stays visible and the status line reports that it is stale.
+
+The Tools view shows only installed tools by default. The Overview highlights
+duplicate/multiple installations, stopped services, and probe warnings.
+Detail pages show every installation's stable identity, version, manager,
+method, scope, paths, package name, evidence, and service state. The Issues
+view lists each probe run with its evidence status (`complete`, `partial`,
+`failed`, or `skipped`), duration, error, and notes.
+
+## What gets scanned
+
+| Probe | What it reads |
+| --- | --- |
+| RPM packages | `rpm -qa` and catalog package-name patterns |
+| Flatpak apps | `flatpak list --app` for catalog application IDs |
+| Global binaries and PATH | Current `PATH` plus conventional user/system global binary directories (including `~/.local/bin`, `~/.opencode/bin`, `~/.pi/agent/bin`, `~/.claude/local`, `~/.dotnet`, SDKMAN candidates, and JetBrains Toolbox scripts). `rpm -qf` attributes owned paths to RPM packages. Unowned symlinks into `node_modules` are attributed to global Node packages. Corepack launchers, version-manager shims, and JetBrains Toolbox launchers are recognized. Remaining executables are reported as standalone installs. |
+| JetBrains Toolbox and IDE directories | Reads JetBrains `product-info.json` metadata under Toolbox apps, `~/Applications`, `/opt`, and `/usr/local`. Detects Toolbox-managed and manually installed JetBrains IDEs without launching them. |
+| Node ecosystem | nvm/fnm/asdf/mise/Volta Node runtime directories, each runtime's `lib/node_modules`, plus npm, pnpm, Yarn, and Bun user-global package roots |
+| Services | `systemctl is-active` (system, then `--user` fallback) for Docker and Ollama; Podman is marked `daemonless` |
+
+Version-manager runtimes are discovered from conventional locations and
+environment variables (`NVM_DIR`, `FNM_DIR`, `ASDF_DATA_DIR`, `MISE_DATA_DIR`,
+`VOLTA_HOME`, `NPM_CONFIG_PREFIX`, `PNPM_HOME`, `BUN_INSTALL`, etc.). Version
+commands are only invoked for catalog binaries that declare them and have a
+hard timeout. Corepack shims are never executed because running them may
+trigger a package download.
+
+Probes run concurrently and never abort the whole scan. A failure is recorded
+as a failed/partial probe with its error rather than hiding other results.
+
+## Snapshot contract
+
+The JSON output has `schema_version: 1` and is self-contained:
+
+```json
+{
+  "schema_version": 1,
+  "snapshot_id": "snap_…",
+  "scanned_at": "2026-12-24T12:00:00Z",
+  "duration_ms": 412,
+  "host": {
+    "hostname": "…",
+    "distro": "Fedora Linux 45 (Workstation Edition)",
+    "distro_id": "fedora",
+    "version_id": "45",
+    "architecture": "amd64",
+    "kernel": "…",
+    "package_managers": [
+      {"id": "rpm", "name": "RPM", "available": true, "native": true}
+    ]
+  },
+  "tools": [
+    {
+      "id": "node",
+      "name": "Node.js",
+      "category": "Runtime",
+      "description": "…",
+      "aliases": ["nodejs", "node"],
+      "installations": [
+        {
+          "tool_id": "node",
+          "key": "rpm:node:nodejs",
+          "version": "22.14.0-1.fc45",
+          "manager": "rpm",
+          "method": "rpm-package",
+          "package": "nodejs",
+          "path": "/usr/bin/node",
+          "scope": "system",
+          "evidence": "Provided by RPM package nodejs (/usr/bin/node)"
+        }
+      ]
+    }
+  ],
+  "probe_runs": [
+    {
+      "id": "rpm-packages",
+      "name": "RPM package database",
+      "status": "complete",
+      "duration_ms": 12
+    }
+  ]
+}
+```
+
+Design rules that keep future history/diffing possible:
+
+- `installation.key` is a stable installation identity; **version is not part
+  of the key**, so an in-place upgrade keeps the same key. Examples:
+  `rpm:<tool>:<package>`, `flatpak:<tool>:<app-id>:<installation>`,
+  `node-runtime:<manager>:<canonical root>`,
+  `node-global:<canonical package dir>`, `binary:<canonical path>`,
+  `shim:<tool>:<manager>:<canonical shim>`, `corepack-shim:<canonical target>`,
+  `jetbrains:<tool>:<canonical app dir>`,
+  `jetbrains-toolbox:<tool>:<canonical channel dir>`.
+- `probe_runs` records whether a probe's evidence was complete. A future diff
+  must only infer that an installation disappeared when both snapshots have
+  complete evidence for the relevant source; failed probes are not
+  uninstalls.
+- Empty lists are encoded as `[]`, not `null`, and `tools` is always the full
+  catalog in stable order.
+- `scope` is `system` or `user`. `method` is one of `rpm-package`, `flatpak`,
+  `version-manager`, `global-package`, `standalone`, or `shim`.
+- Service state is attached to installations for Docker, Ollama, and Podman
+  (`running`, `stopped`, `unknown`, `daemonless`).
+
+## Architecture
+
+```
+cmd/tooldex          CLI entrypoint: flags, JSON mode, TUI bootstrap
+internal/model       Snapshot, Tool, Installation, ProbeRun contracts
+internal/catalog     Declarative tool definitions and matching helpers
+internal/platform    /etc/os-release and package-manager detection
+internal/probe       Injectable command runner and concrete probes
+internal/scan        Orchestration, correlation, coalescing, snapshot building
+internal/tui         Bubble Tea model, search/filter/scroll, Lip Gloss views
+```
+
+`probe.Runner` abstracts command execution, and `platform.Detect` takes
+injectable inputs, so tests run without touching the host. Tests use fake
+runners and temporary filesystem fixtures to cover RPM/Flatpak mapping,
+PATH/node_modules/corepack detection, version-manager runtime scanning,
+JetBrains metadata, service state, scan correlation, and TUI behavior.
+
+The TUI follows Bubble Tea's Elm-style architecture: `Init` starts the first
+scan, `Update` handles messages and returns commands for side effects, and
+`View` renders state without mutation or I/O. Scans run through an injected
+`ScanFunc`, which keeps the UI testable and preserves the previous snapshot if
+a rescan fails.
+
+## Development
+
+- Keep discovery declarative: catalog entries live in
+  `internal/catalog/catalog.go`; probes live in `internal/probe`.
+- Use `probe.Runner` for all command execution and `context.Context` timeouts;
+  never invoke package-manager mutating commands.
+- Keep tests hermetic with temp directories and fake runners.
+- Stable installation keys must not include versions.
+- Run `gofmt`, `go vet ./...`, and `go test ./...` before finishing changes.
+
+See [`AGENTS.md`](AGENTS.md) for detailed contributor and coding-agent
+instructions, including Go and Bubble Tea conventions.
+
+## Known limits
+
+- Only RPM and Flatpak are implemented as package-database probes; other
+  distro package managers are detected on the host but not yet queried.
+- Project-local installations, container images, and non-Node language
+  ecosystem package directories (e.g. `pip --user` site-packages, Cargo
+  registry crates) are intentionally out of scope. Language runtimes and
+  their command-line tools are detected when present globally/PATH.
+- A missing version command result leaves `version` empty; detection is still
+  reported because the binary/package evidence is present.
+- History, diffs, persistence, and mutation actions are reserved for later
+  versions; v1 only collects and displays the current snapshot.
