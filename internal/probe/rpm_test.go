@@ -97,7 +97,7 @@ func TestRunRPMFailures(t *testing.T) {
 		r.setPath("rpm", "/usr/bin/rpm")
 		r.on("/usr/bin/rpm", []string{"-qa", "--qf", rpmQueryFormat}, CmdResult{ExitCode: 1, Stderr: "database broken"})
 		res := RunRPM(context.Background(), testEnv(t.TempDir(), r, nil, nil), hostWith("rpm"))
-		if res.Status != model.StatusFailed || !strings.Contains(res.Error, "database broken") {
+		if res.Status != model.StatusFailed || res.Error != "rpm package query exited 1" {
 			t.Fatalf("got status=%q error=%q", res.Status, res.Error)
 		}
 	})

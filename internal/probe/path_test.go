@@ -40,7 +40,9 @@ func TestRunPathBinariesVersionFailureStillDetects(t *testing.T) {
 	denoPath := filepath.Join(binDir, "deno")
 	writeTestFile(t, denoPath, "#!/bin/sh\nexit 9\n", 0o755)
 
-	env := testEnv(home, newFakeRunner(), []string{binDir}, nil)
+	r := newFakeRunner()
+	r.on(denoPath, []string{"--version"}, CmdResult{ExitCode: 9, Stderr: "deno 9.8.7 required"})
+	env := testEnv(home, r, []string{binDir}, nil)
 	res := RunPathBinaries(context.Background(), env, hostWith())
 	deno := installsFor(res.Installations, "deno")
 	if len(deno) != 1 || deno[0].Version != "" || deno[0].Manager != "standalone" {
@@ -48,6 +50,62 @@ func TestRunPathBinariesVersionFailureStillDetects(t *testing.T) {
 	}
 	if res.Status != model.StatusComplete {
 		t.Errorf("a missing version is not a probe failure: status=%q notes=%v", res.Status, res.Notes)
+	}
+}
+
+type cancelRunner struct {
+	*fakeRunner
+	cancel context.CancelFunc
+}
+
+func (r cancelRunner) Run(ctx context.Context, cmd Command) CmdResult {
+	r.cancel()
+	return CmdResult{Err: ctx.Err()}
+}
+
+func TestCancellationDuringVersionCheck(t *testing.T) {
+	home := t.TempDir()
+	dir := filepath.Join(home, "bin")
+	writeTestFile(t, filepath.Join(dir, "deno"), "", 0755)
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	env := testEnv(home, cancelRunner{newFakeRunner(), cancel}, []string{dir}, nil)
+	if res := RunPathBinaries(ctx, env, hostWith()); res.Status != model.StatusPartial {
+		t.Fatalf("expected partial evidence, got %+v", res)
+	}
+}
+
+func TestIgnoreProjectSymlinks(t *testing.T) {
+	home := t.TempDir()
+	dir := filepath.Join(home, "bin")
+	if err := os.Mkdir(dir, 0755); err != nil {
+		t.Fatal(err)
+	}
+	for name, target := range map[string]string{
+		"deno": "project/.venv/bin/deno", "tsc": "project/node_modules/typescript/bin/tsc",
+	} {
+		path := filepath.Join(home, target)
+		writeTestFile(t, path, "", 0755)
+		if err := os.Symlink(path, filepath.Join(dir, name)); err != nil {
+			t.Fatal(err)
+		}
+	}
+	env := testEnv(home, newFakeRunner(), []string{dir}, nil)
+	if got := collectPathCandidates(env); len(got) != 0 {
+		t.Fatalf("unexpected project candidates: %v", got)
+	}
+}
+
+func TestPackageManagerWrappersAreMetadataOnly(t *testing.T) {
+	home := t.TempDir()
+	dir := filepath.Join(home, "bin")
+	r := newFakeRunner()
+	for _, name := range []string{"npm", "pnpm", "yarn"} {
+		writeTestFile(t, filepath.Join(dir, name), "wrapper", 0755)
+	}
+	res := RunPathBinaries(context.Background(), testEnv(home, r, []string{dir}, nil), hostWith())
+	if len(res.Installations) != 3 || len(r.calls) != 0 {
+		t.Fatalf("installations=%v calls=%v", res.Installations, r.calls)
 	}
 }
 

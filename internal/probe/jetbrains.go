@@ -29,9 +29,13 @@ type jetBrainsProductInfo struct {
 // never launches an IDE.
 func RunJetBrains(env *Env) Result {
 	var res Result
-	toolboxApps := filepath.Join(env.xdgDataHome(), "JetBrains", "Toolbox", "apps")
-	scanJetBrainsProductInfoRoot(env, toolboxApps, "jetbrains-toolbox", true, &res)
-	scanJetBrainsProductInfoRoot(env, filepath.Join(env.Home, "Applications"), "standalone", false, &res)
+	if filepath.IsAbs(env.Home) && filepath.Clean(env.Home) != "/" {
+		toolboxApps := filepath.Join(env.xdgDataHome(), "JetBrains", "Toolbox", "apps")
+		scanJetBrainsProductInfoRoot(env, toolboxApps, "jetbrains-toolbox", true, &res)
+		scanJetBrainsProductInfoRoot(env, filepath.Join(env.Home, "Applications"), "standalone", false, &res)
+	} else {
+		res.addNote("no absolute user home directory")
+	}
 	if env.IncludeSystem {
 		scanJetBrainsProductInfoRoot(env, "/opt", "standalone", false, &res)
 		scanJetBrainsProductInfoRoot(env, "/usr/local", "standalone", false, &res)

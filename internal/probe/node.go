@@ -27,6 +27,9 @@ type nodeRuntime struct {
 // user-global package roots. System-wide Node/npm installs are covered by the
 // RPM and PATH probes; this probe adds the locations that are never on PATH.
 func RunNodeEcosystem(env *Env) Result {
+	if !filepath.IsAbs(env.Home) || filepath.Clean(env.Home) == "/" {
+		return Result{Status: model.StatusSkipped, Notes: []string{"no absolute user home directory"}}
+	}
 	var res Result
 	runtimes := discoverNodeRuntimes(env, &res)
 	for _, rt := range runtimes {
@@ -254,6 +257,9 @@ func expandHome(env *Env, path string) string {
 	}
 	if strings.HasPrefix(path, "~/") {
 		return filepath.Join(env.Home, path[2:])
+	}
+	if !filepath.IsAbs(path) {
+		return ""
 	}
 	return filepath.Clean(path)
 }

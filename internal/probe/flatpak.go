@@ -33,7 +33,7 @@ func RunFlatpak(ctx context.Context, env *Env, host model.Host) Result {
 		return Result{Status: model.StatusFailed, Error: fmt.Sprintf("flatpak list failed: %v", res.Err)}
 	}
 	if res.ExitCode != 0 {
-		return Result{Status: model.StatusFailed, Error: fmt.Sprintf("flatpak list exited %d: %s", res.ExitCode, strings.TrimSpace(res.Stderr))}
+		return Result{Status: model.StatusFailed, Error: fmt.Sprintf("flatpak list exited %d", res.ExitCode)}
 	}
 
 	var installs []model.Installation

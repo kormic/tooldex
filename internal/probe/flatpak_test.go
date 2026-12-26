@@ -51,7 +51,7 @@ func TestRunFlatpakSkippedAndFailed(t *testing.T) {
 		r.setPath("flatpak", "/usr/bin/flatpak")
 		r.on("/usr/bin/flatpak", []string{"list", "--app", "--columns=application,version,installation"}, CmdResult{ExitCode: 1, Stderr: "no daemon"})
 		res := RunFlatpak(context.Background(), testEnv(t.TempDir(), r, nil, nil), hostWith("flatpak"))
-		if res.Status != model.StatusFailed || !strings.Contains(res.Error, "no daemon") {
+		if res.Status != model.StatusFailed || res.Error != "flatpak list exited 1" {
 			t.Fatalf("status=%q error=%q", res.Status, res.Error)
 		}
 	})

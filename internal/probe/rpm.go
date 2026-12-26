@@ -36,7 +36,7 @@ func RunRPM(ctx context.Context, env *Env, host model.Host) Result {
 		return Result{Status: model.StatusFailed, Error: fmt.Sprintf("rpm package query failed: %v", res.Err)}
 	}
 	if res.ExitCode != 0 {
-		return Result{Status: model.StatusFailed, Error: fmt.Sprintf("rpm package query exited %d: %s", res.ExitCode, strings.TrimSpace(res.Stderr))}
+		return Result{Status: model.StatusFailed, Error: fmt.Sprintf("rpm package query exited %d", res.ExitCode)}
 	}
 
 	var installs []model.Installation

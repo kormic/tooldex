@@ -45,10 +45,8 @@ func DefaultOptions() Options {
 	}
 }
 
-// DefaultPathDirs returns the ordered search path for global binaries: the
-// current PATH first (so the active tool wins in evidence), then conventional
-// user-global and system-global locations that are often absent from a
-// non-login or TUI-launched environment. Relative PATH entries are ignored.
+// DefaultPathDirs uses PATH only to order known global locations. Shells
+// and package scripts routinely prepend project-local directories to PATH.
 func DefaultPathDirs(home string, getenv func(string) string, includeSystem bool) []string {
 	if getenv == nil {
 		getenv = os.Getenv
@@ -56,10 +54,14 @@ func DefaultPathDirs(home string, getenv func(string) string, includeSystem bool
 	var dirs []string
 	seen := map[string]bool{}
 	add := func(p string) {
-		if p == "" || !filepath.IsAbs(p) {
+		if !filepath.IsAbs(p) {
 			return
 		}
 		p = filepath.Clean(p)
+		if p == "/" || strings.Contains(p+"/", "/node_modules/") ||
+			strings.Contains(p+"/", "/.venv/") || strings.Contains(p+"/", "/venv/") {
+			return
+		}
 		if seen[p] {
 			return
 		}
@@ -76,11 +78,9 @@ func DefaultPathDirs(home string, getenv func(string) string, includeSystem bool
 		return p
 	}
 
-	for _, p := range filepath.SplitList(getenv("PATH")) {
-		if p == "" || !filepath.IsAbs(p) {
-			continue
-		}
-		add(p)
+	if !filepath.IsAbs(home) || filepath.Clean(home) == "/" {
+		// Keep home-relative defaults out of the working directory.
+		home = ""
 	}
 
 	// User-global locations, including version managers and language installers
@@ -150,5 +150,18 @@ func DefaultPathDirs(home string, getenv func(string) string, includeSystem bool
 			add(p)
 		}
 	}
-	return dirs
+	var ordered []string
+	for _, path := range filepath.SplitList(getenv("PATH")) {
+		path = filepath.Clean(path)
+		if seen[path] {
+			ordered = append(ordered, path)
+			delete(seen, path)
+		}
+	}
+	for _, path := range dirs {
+		if seen[path] {
+			ordered = append(ordered, path)
+		}
+	}
+	return ordered
 }

@@ -48,7 +48,7 @@ func runVersion(ctx context.Context, env *Env, binaryPath string, args []string,
 		Args:    args,
 		Timeout: timeout,
 	})
-	if res.TimedOut || res.Err != nil {
+	if !res.OK() {
 		return ""
 	}
 	return extractVersion(res.Output(), pattern)

@@ -77,6 +77,15 @@ tooldex --help
 queries remote registries or package indexes, and never executes
 package-manager mutating commands.
 
+**Snapshot privacy:** Full exports include your hostname, OS and kernel,
+installed versions, and paths that may reveal your username. Paths also occur
+in installation keys, evidence and diagnostics. Review exports before sharing.
+To share only the IDs of detected tools with `jq`, use:
+
+```sh
+tooldex --json | jq '[.tools[] | select(.installations | length > 0) | .id]'
+```
+
 ### TUI keys
 
 | Key | Action |
@@ -108,17 +117,23 @@ view lists each probe run with its evidence status (`complete`, `partial`,
 | --- | --- |
 | RPM packages | `rpm -qa` and catalog package-name patterns |
 | Flatpak apps | `flatpak list --app` for catalog application IDs |
-| Global binaries and PATH | Current `PATH` plus conventional user/system global binary directories (including `~/.local/bin`, `~/.opencode/bin`, `~/.pi/agent/bin`, `~/.claude/local`, `~/.dotnet`, SDKMAN candidates, and JetBrains Toolbox scripts). `rpm -qf` attributes owned paths to RPM packages. Unowned symlinks into `node_modules` are attributed to global Node packages. Corepack launchers, version-manager shims, and JetBrains Toolbox launchers are recognized. Remaining executables are reported as standalone installs. |
+| Global binaries and PATH | Searches known global locations including `~/.local/bin`, `~/.opencode/bin`, `~/.pi/agent/bin`, `~/.claude/local`, `~/.dotnet`, SDKMAN candidates, and JetBrains Toolbox scripts. `PATH` prioritizes known locations; arbitrary extra directories are ignored. `rpm -qf` attributes owned paths to RPM packages. Global Node links, Corepack launchers, version-manager shims, and JetBrains Toolbox launchers are recognized. Remaining executables are reported as standalone installs. |
 | JetBrains Toolbox and IDE directories | Reads JetBrains `product-info.json` metadata under Toolbox apps, `~/Applications`, `/opt`, and `/usr/local`. Detects Toolbox-managed and manually installed JetBrains IDEs without launching them. |
 | Node ecosystem | nvm/fnm/asdf/mise/Volta Node runtime directories, each runtime's `lib/node_modules`, plus npm, pnpm, Yarn, and Bun user-global package roots |
 | Services | `systemctl is-active` (system, then `--user` fallback) for Docker and Ollama; Podman is marked `daemonless` |
 
 Version-manager runtimes are discovered from conventional locations and
 environment variables (`NVM_DIR`, `FNM_DIR`, `ASDF_DATA_DIR`, `MISE_DATA_DIR`,
-`VOLTA_HOME`, `NPM_CONFIG_PREFIX`, `PNPM_HOME`, `BUN_INSTALL`, etc.). Version
-commands are only invoked for catalog binaries that declare them and have a
-hard timeout. Corepack shims are never executed because running them may
-trigger a package download.
+`VOLTA_HOME`, `NPM_CONFIG_PREFIX`, `PNPM_HOME`, `BUN_INSTALL`, etc.). These
+settings should point to global installations.
+
+User-installed binaries are inventoried without executing them. Their versions
+may be empty when metadata is unavailable. System commands must come from
+approved directories under `/usr`, with root-owned targets and directories
+that are not group- or world-writable. Version commands must also be declared
+in the catalog. Node package managers use metadata to avoid launching Corepack
+shims. Commands run from `/` with a fixed search path, a limited environment,
+timeouts and output limits. RPM and Flatpak failures omit raw stderr.
 
 Probes run concurrently and never abort the whole scan. A failure is recorded
 as a failed/partial probe with its error rather than hiding other results.

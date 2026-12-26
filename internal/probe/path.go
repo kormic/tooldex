@@ -64,14 +64,14 @@ func RunPathBinaries(ctx context.Context, env *Env, host model.Host) Result {
 	}()
 
 	var res Result
-	if ctx.Err() != nil {
-		res.addNote("scan context ended before all PATH candidates were examined")
-	}
 	for out := range outcomes {
 		res.Installations = append(res.Installations, out.installs...)
 		for _, n := range out.notes {
 			res.addNote(n)
 		}
+	}
+	if ctx.Err() != nil {
+		res.addNote("scan context ended before all PATH candidates were examined")
 	}
 	sort.SliceStable(res.Installations, func(i, j int) bool {
 		if res.Installations[i].ToolID != res.Installations[j].ToolID {
@@ -89,7 +89,7 @@ func collectPathCandidates(env *Env) []pathCandidate {
 	dirs := make([]string, 0, len(env.PathDirs))
 	seenDirs := map[string]bool{}
 	for _, dir := range env.PathDirs {
-		if dir == "" {
+		if !filepath.IsAbs(dir) {
 			continue
 		}
 		dir = filepath.Clean(dir)
@@ -97,7 +97,7 @@ func collectPathCandidates(env *Env) []pathCandidate {
 		if resolved, err := filepath.EvalSymlinks(dir); err == nil {
 			canon = filepath.Clean(resolved)
 		}
-		if seenDirs[canon] {
+		if seenDirs[canon] || isLocalEnvironment(canon) || strings.Contains(canon+"/", "/node_modules/") {
 			continue
 		}
 		seenDirs[canon] = true
@@ -114,6 +114,12 @@ func collectPathCandidates(env *Env) []pathCandidate {
 					continue
 				}
 				canon := canonicalPath(found)
+				if isLocalEnvironment(canon) {
+					continue
+				}
+				if !isGlobalNodeTarget(canon) {
+					continue
+				}
 				key := tool.ID + "\x00" + canon
 				if seen[key] {
 					continue
@@ -124,6 +130,10 @@ func collectPathCandidates(env *Env) []pathCandidate {
 		}
 	}
 	return out
+}
+
+func isLocalEnvironment(path string) bool {
+	return strings.Contains(path+"/", "/.venv/") || strings.Contains(path+"/", "/venv/")
 }
 
 func processPathCandidate(ctx context.Context, env *Env, rpmPath string, c pathCandidate) (out candidateOutcome) {
@@ -228,6 +238,14 @@ func processPathCandidate(ctx context.Context, env *Env, rpmPath string, c pathC
 }
 
 func runDeclaredVersion(ctx context.Context, env *Env, c pathCandidate) string {
+	// Corepack can also install wrapper scripts with no identifying symlink.
+	switch c.tool.ID {
+	case "npm", "pnpm", "yarn":
+		return ""
+	}
+	if isCorepackTarget(c.canonical) {
+		return ""
+	}
 	args, pattern, timeoutMS, ok := catalog.VersionSpec(c.tool, c.binary.Name)
 	if !ok {
 		return ""

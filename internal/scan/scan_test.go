@@ -273,7 +273,7 @@ func TestScanReportsProbeFailureWithoutAborting(t *testing.T) {
 		t.Fatalf("unexpected probe runs: %+v", snap.ProbeRuns)
 	}
 	rpmRun := snap.ProbeRuns[0]
-	if rpmRun.Status != model.StatusFailed || !strings.Contains(rpmRun.Error, "rpmdb broken") {
+	if rpmRun.Status != model.StatusFailed || rpmRun.Error != "rpm package query exited 1" {
 		t.Errorf("rpm probe run = %+v", rpmRun)
 	}
 	// Other probes still completed (Flatpak is skipped because the fake does
@@ -324,7 +324,7 @@ func TestScanEmptyCatalogInstalled(t *testing.T) {
 func TestDefaultPathDirs(t *testing.T) {
 	home := "/home/tester"
 	vars := map[string]string{
-		"PATH":         "/custom/first::relative/bin:/usr/bin:/custom/first",
+		"PATH":         "/custom/first::relative/bin:/project/node_modules/.bin:/project/.venv/bin:/usr/bin:/usr/bin",
 		"CARGO_HOME":   "/opt/cargo-home",
 		"GOPATH":       "/opt/gopath",
 		"BUN_INSTALL":  "/opt/bun-home",
@@ -334,11 +334,13 @@ func TestDefaultPathDirs(t *testing.T) {
 	getenv := func(k string) string { return vars[k] }
 	dirs := DefaultPathDirs(home, getenv, true)
 
-	if len(dirs) < 4 || dirs[0] != "/custom/first" || dirs[1] != "/usr/bin" {
-		t.Fatalf("PATH entries should come first with relative/empty ignored: %v", dirs)
+	if len(dirs) < 4 || dirs[0] != "/usr/bin" {
+		t.Fatalf("known PATH entries should come first: %v", dirs)
 	}
-	if slices.Contains(dirs, "relative/bin") || slices.Contains(dirs, "") {
-		t.Errorf("relative or empty path included: %v", dirs)
+	for _, unwanted := range []string{"relative/bin", "", "/custom/first", "/project/node_modules/.bin", "/project/.venv/bin"} {
+		if slices.Contains(dirs, unwanted) {
+			t.Errorf("unexpected PATH entry %q", unwanted)
+		}
 	}
 	for _, want := range []string{
 		"/opt/cargo-home/bin",

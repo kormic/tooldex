@@ -30,6 +30,19 @@ func readPackageJSON(dir string) (packageJSON, error) {
 	return pkg, nil
 }
 
+// Reject project-local Node targets even when linked from a global bin.
+func isGlobalNodeTarget(path string) bool {
+	prefix, _, found := strings.Cut(path, "/node_modules/")
+	if !found {
+		return true
+	}
+	switch filepath.Base(prefix) {
+	case "lib", "global":
+		return true
+	}
+	return strings.Contains(prefix, "/pnpm/global/")
+}
+
 // nodePackageRoot finds the package directory from a path inside node_modules,
 // for example .../node_modules/@angular/cli/bin/ng.js.
 func nodePackageRoot(path string) (string, bool) {
