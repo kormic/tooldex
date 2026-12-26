@@ -1,0 +1,154 @@
+package scan
+
+import (
+	"os"
+	"path/filepath"
+	"runtime"
+	"strings"
+	"time"
+
+	"tooldex/internal/probe"
+)
+
+// Options configures a scan. Use DefaultOptions and override fields in tests.
+type Options struct {
+	Home          string
+	Getenv        func(string) string
+	Runner        probe.Runner
+	PathDirs      []string
+	IncludeSystem bool
+	Now           func() time.Time
+
+	OSRelease    []byte
+	Hostname     string
+	Architecture string
+	Kernel       string
+}
+
+// DefaultOptions reads the current process environment. It never mutates the
+// machine or requires elevated privileges.
+func DefaultOptions() Options {
+	home, _ := os.UserHomeDir()
+	osRelease, _ := os.ReadFile("/etc/os-release")
+	hostname, _ := os.Hostname()
+	kernelBytes, _ := os.ReadFile("/proc/sys/kernel/osrelease")
+	return Options{
+		Home:          home,
+		Getenv:        os.Getenv,
+		Runner:        probe.ExecRunner{},
+		IncludeSystem: true,
+		Now:           time.Now,
+		OSRelease:     osRelease,
+		Hostname:      hostname,
+		Architecture:  runtime.GOARCH,
+		Kernel:        strings.TrimSpace(string(kernelBytes)),
+	}
+}
+
+// DefaultPathDirs returns the ordered search path for global binaries: the
+// current PATH first (so the active tool wins in evidence), then conventional
+// user-global and system-global locations that are often absent from a
+// non-login or TUI-launched environment. Relative PATH entries are ignored.
+func DefaultPathDirs(home string, getenv func(string) string, includeSystem bool) []string {
+	if getenv == nil {
+		getenv = os.Getenv
+	}
+	var dirs []string
+	seen := map[string]bool{}
+	add := func(p string) {
+		if p == "" || !filepath.IsAbs(p) {
+			return
+		}
+		p = filepath.Clean(p)
+		if seen[p] {
+			return
+		}
+		seen[p] = true
+		dirs = append(dirs, p)
+	}
+	expand := func(p string) string {
+		if p == "~" {
+			return home
+		}
+		if strings.HasPrefix(p, "~/") {
+			return filepath.Join(home, p[2:])
+		}
+		return p
+	}
+
+	for _, p := range filepath.SplitList(getenv("PATH")) {
+		if p == "" || !filepath.IsAbs(p) {
+			continue
+		}
+		add(p)
+	}
+
+	// User-global locations, including version managers and language installers
+	// that commonly live outside PATH in non-interactive shells.
+	cargoHome := expand(getenv("CARGO_HOME"))
+	if cargoHome == "" {
+		cargoHome = filepath.Join(home, ".cargo")
+	}
+	gopath := expand(getenv("GOPATH"))
+	if gopath == "" {
+		gopath = filepath.Join(home, "go")
+	}
+	bunInstall := expand(getenv("BUN_INSTALL"))
+	if bunInstall == "" {
+		bunInstall = filepath.Join(home, ".bun")
+	}
+	denoInstall := expand(getenv("DENO_INSTALL"))
+	if denoInstall == "" {
+		denoInstall = filepath.Join(home, ".deno")
+	}
+	pnpmHome := expand(getenv("PNPM_HOME"))
+	if pnpmHome == "" {
+		pnpmHome = filepath.Join(home, ".local", "share", "pnpm")
+	}
+	for _, p := range []string{
+		filepath.Join(home, ".local", "bin"),
+		filepath.Join(home, ".opencode", "bin"),
+		filepath.Join(home, ".pi", "agent", "bin"),
+		filepath.Join(home, ".claude", "local"),
+		filepath.Join(home, ".codex", "bin"),
+		filepath.Join(home, ".hermes", "hermes-agent", ".hermes", "bin"),
+		filepath.Join(home, ".hermes", "bin"),
+		filepath.Join(home, ".dotnet"),
+		filepath.Join(home, ".sdkman", "candidates", "java", "current", "bin"),
+		filepath.Join(home, ".sdkman", "candidates", "maven", "current", "bin"),
+		filepath.Join(home, ".sdkman", "candidates", "gradle", "current", "bin"),
+		filepath.Join(home, ".sdkman", "candidates", "kotlin", "current", "bin"),
+		filepath.Join(home, ".sdkman", "candidates", "scala", "current", "bin"),
+		filepath.Join(home, ".local", "share", "JetBrains", "Toolbox", "bin"),
+		filepath.Join(home, ".local", "share", "JetBrains", "Toolbox", "scripts"),
+		filepath.Join(home, "bin"),
+		filepath.Join(cargoHome, "bin"),
+		filepath.Join(gopath, "bin"),
+		filepath.Join(bunInstall, "bin"),
+		filepath.Join(denoInstall, "bin"),
+		filepath.Join(home, ".volta", "bin"),
+		filepath.Join(home, ".asdf", "shims"),
+		filepath.Join(home, ".asdf", "bin"),
+		filepath.Join(home, ".local", "share", "fnm"),
+		filepath.Join(home, ".pyenv", "shims"),
+		filepath.Join(home, ".local", "share", "mise", "shims"),
+		filepath.Join(home, ".yarn", "bin"),
+		pnpmHome,
+	} {
+		add(p)
+	}
+
+	if includeSystem {
+		for _, p := range []string{
+			"/usr/local/bin",
+			"/usr/local/go/bin",
+			"/usr/local/cargo/bin",
+			"/usr/bin",
+			"/snap/bin",
+			"/home/linuxbrew/.linuxbrew/bin",
+		} {
+			add(p)
+		}
+	}
+	return dirs
+}

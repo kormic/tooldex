@@ -41,7 +41,7 @@ switching actions.
 - **Empty JSON slices, not `null`.** `tools`, `installations`, `package_managers`,
   and other list fields must remain stable and self-contained.
 - **Catalog is data, not discovery logic.** Add tools to
-  `internal/catalog/catalog.go`; only add probe logic when existing generic
+  `internal/catalog/definitions.go`; only add probe logic when existing generic
   discovery mechanisms cannot cover a new install method.
 
 ## Repository map
@@ -135,7 +135,7 @@ installing a new one. Builds must work with `CGO_ENABLED=0`.
 
 ## Adding or changing a tool
 
-1. Add or update a `Definition` in `internal/catalog/catalog.go`:
+1. Add or update a `Definition` in `internal/catalog/definitions.go`:
    - stable unique `ID`, display `Name`, valid `Category` from `CategoryOrder`
    - concise `Aliases` for search
    - `Binaries` with safe version arguments and regex when needed

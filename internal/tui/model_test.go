@@ -24,10 +24,10 @@ func testSnapshot() model.Snapshot {
 			Installations: []model.Installation{},
 		})
 	}
-	set := func(id string, ins ...model.Installation) {
+	set := func(id string, installations ...model.Installation) {
 		for i := range tools {
 			if tools[i].ID == id {
-				tools[i].Installations = ins
+				tools[i].Installations = installations
 				return
 			}
 		}
@@ -99,7 +99,7 @@ func loadedModel(t *testing.T, snap model.Snapshot) *Model {
 	m := New(func() (model.Snapshot, error) { return snap, nil })
 	m.Update(tea.WindowSizeMsg{Width: 100, Height: 34})
 	m.Update(scanDoneMsg{snapshot: snap})
-	if !m.hasSnap {
+	if !m.hasSnapshot {
 		t.Fatal("model should have snapshot after scanDoneMsg")
 	}
 	return m
@@ -159,8 +159,8 @@ func TestToolsListSearchFilterAndShowAll(t *testing.T) {
 
 	// Show all catalog tools.
 	sendKey(m, keyRune('a'))
-	if len(m.filtered) != len(catalog.All()) {
-		t.Fatalf("show all filtered = %d, want %d", len(m.filtered), len(catalog.All()))
+	if len(m.filteredIndices) != len(catalog.All()) {
+		t.Fatalf("show all filteredIndices = %d, want %d", len(m.filteredIndices), len(catalog.All()))
 	}
 	if !strings.Contains(m.View(), "Showing: all catalog") {
 		t.Errorf("view did not show all catalog marker:\n%s", m.View())
@@ -188,8 +188,8 @@ func TestToolsListSearchFilterAndShowAll(t *testing.T) {
 	if m.searchMode {
 		t.Fatal("enter should exit search mode")
 	}
-	if len(m.filtered) != 1 || m.selectedToolID() != "docker" {
-		t.Fatalf("filtered = %v, selected = %q", m.filtered, m.selectedToolID())
+	if len(m.filteredIndices) != 1 || m.selectedToolID() != "docker" {
+		t.Fatalf("filteredIndices = %v, selected = %q", m.filteredIndices, m.selectedToolID())
 	}
 	if !strings.Contains(m.View(), "Docker") || strings.Contains(m.View(), "Node") {
 		t.Errorf("search results wrong:\n%s", m.View())
@@ -197,8 +197,8 @@ func TestToolsListSearchFilterAndShowAll(t *testing.T) {
 
 	// Esc clears the query and stores.
 	sendKey(m, keyNamed(tea.KeyEsc))
-	if m.query != "" || len(m.filtered) != 4 {
-		t.Errorf("esc did not clear search: query=%q filtered=%d", m.query, len(m.filtered))
+	if m.query != "" || len(m.filteredIndices) != 4 {
+		t.Errorf("esc did not clear search: query=%q filteredIndices=%d", m.query, len(m.filteredIndices))
 	}
 
 	// Category cycling: f once selects the first category, F goes back to all.
@@ -228,8 +228,8 @@ func TestCursorAndScrolling(t *testing.T) {
 	m.Update(tea.WindowSizeMsg{Width: 90, Height: 13})
 	sendKey(m, keyRune('2'))
 	sendKey(m, keyRune('a'))
-	if len(m.filtered) != len(catalog.All()) {
-		t.Fatalf("filtered = %d", len(m.filtered))
+	if len(m.filteredIndices) != len(catalog.All()) {
+		t.Fatalf("filteredIndices = %d", len(m.filteredIndices))
 	}
 	// Move down past one page; selection must remain visible.
 	for i := 0; i < 10; i++ {
@@ -241,7 +241,7 @@ func TestCursorAndScrolling(t *testing.T) {
 	if m.listOffset == 0 {
 		t.Error("listOffset should scroll once cursor passes the page")
 	}
-	sel := m.snapshot.Tools[m.filtered[m.cursor]]
+	sel := m.snapshot.Tools[m.filteredIndices[m.cursor]]
 	if !strings.Contains(m.View(), sel.Name) {
 		t.Errorf("selected tool %q should be visible:\n%s", sel.Name, m.View())
 	}
@@ -250,15 +250,15 @@ func TestCursorAndScrolling(t *testing.T) {
 		t.Errorf("g: cursor=%d offset=%d", m.cursor, m.listOffset)
 	}
 	sendKey(m, keyRune('G'))
-	if m.cursor != len(m.filtered)-1 {
+	if m.cursor != len(m.filteredIndices)-1 {
 		t.Errorf("G: cursor=%d", m.cursor)
 	}
 	sendKey(m, keyNamed(tea.KeyUp))
-	if m.cursor != len(m.filtered)-2 {
+	if m.cursor != len(m.filteredIndices)-2 {
 		t.Errorf("up: cursor=%d", m.cursor)
 	}
 	sendKey(m, keyRune('k'))
-	if m.cursor != len(m.filtered)-3 {
+	if m.cursor != len(m.filteredIndices)-3 {
 		t.Errorf("k: cursor=%d", m.cursor)
 	}
 
@@ -289,7 +289,7 @@ func TestDetailViewAndScroll(t *testing.T) {
 		t.Fatalf("initial selection = %q, want node", m.selectedToolID())
 	}
 	sendKey(m, keyNamed(tea.KeyEnter))
-	if !m.detail {
+	if !m.showDetail {
 		t.Fatal("enter did not open detail")
 	}
 	v := m.View()
@@ -321,7 +321,7 @@ func TestDetailViewAndScroll(t *testing.T) {
 		t.Errorf("g: offset=%d", m.detailOffset)
 	}
 	sendKey(m, keyNamed(tea.KeyEsc))
-	if m.detail {
+	if m.showDetail {
 		t.Fatal("esc did not close detail")
 	}
 	if !strings.Contains(m.View(), "Search:") {
@@ -385,8 +385,8 @@ func TestRescanAndFailureKeepsSnapshot(t *testing.T) {
 		t.Errorf("loading status missing:\n%s", m.View())
 	}
 	m.Update(scanDoneMsg{err: fmt.Errorf("rpm exploded")})
-	if m.loading || !m.hasSnap || m.scanErr != "rpm exploded" {
-		t.Fatalf("after failed rescan: loading=%v hasSnap=%v err=%q", m.loading, m.hasSnap, m.scanErr)
+	if m.loading || !m.hasSnapshot || m.scanErr != "rpm exploded" {
+		t.Fatalf("after failed rescan: loading=%v hasSnapshot=%v err=%q", m.loading, m.hasSnapshot, m.scanErr)
 	}
 	v := m.View()
 	if !strings.Contains(v, "rescan failed · showing previous snapshot") || !strings.Contains(v, "Node") {
@@ -407,8 +407,8 @@ func TestInitialScanFailureAllowsRetry(t *testing.T) {
 		return testSnapshot(), nil
 	})
 	m.Update(scanDoneMsg{err: fmt.Errorf("permission denied")})
-	if m.hasSnap || m.loading || m.scanErr == "" {
-		t.Fatalf("initial failure state: hasSnap=%v loading=%v err=%q", m.hasSnap, m.loading, m.scanErr)
+	if m.hasSnapshot || m.loading || m.scanErr == "" {
+		t.Fatalf("initial failure state: hasSnapshot=%v loading=%v err=%q", m.hasSnapshot, m.loading, m.scanErr)
 	}
 	v := m.View()
 	if !strings.Contains(v, "Scan failed") || !strings.Contains(v, "permission denied") || !strings.Contains(v, "Press r to retry") {
@@ -419,8 +419,8 @@ func TestInitialScanFailureAllowsRetry(t *testing.T) {
 		t.Fatalf("retry state: loading=%v err=%q", m.loading, m.scanErr)
 	}
 	m.Update(scanDoneMsg{snapshot: testSnapshot()})
-	if !m.hasSnap || m.scanErr != "" {
-		t.Fatalf("after retry: hasSnap=%v err=%q", m.hasSnap, m.scanErr)
+	if !m.hasSnapshot || m.scanErr != "" {
+		t.Fatalf("after retry: hasSnapshot=%v err=%q", m.hasSnapshot, m.scanErr)
 	}
 }
 

@@ -225,7 +225,7 @@ a rescan fails.
 ## Development
 
 - Keep discovery declarative: catalog entries live in
-  `internal/catalog/catalog.go`; probes live in `internal/probe`.
+  `internal/catalog/definitions.go`; probes live in `internal/probe`.
 - Use `probe.Runner` for all command execution and `context.Context` timeouts;
   never invoke package-manager mutating commands.
 - Keep tests hermetic with temp directories and fake runners.
