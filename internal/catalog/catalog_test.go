@@ -80,6 +80,33 @@ func TestRPMToolMapping(t *testing.T) {
 	}
 }
 
+func TestDebianToolMapping(t *testing.T) {
+	for pkg, want := range map[string]string{
+		"nodejs": "node", "npm": "npm", "yarnpkg": "yarn", "node-typescript": "typescript",
+		"python3": "python", "python3.12-minimal": "python", "python3-pip": "pip", "pipx": "pipx",
+		"golang-go": "go", "golang-1.24-go": "go", "rustc": "rust", "cargo": "cargo",
+		"openjdk-21-jre-headless:amd64": "java", "openjdk-17-jdk": "java", "default-jre": "java",
+		"dotnet-sdk-8.0": "dotnet", "ruby3.3": "ruby", "php8.3-cli": "php", "lua5.4": "lua",
+		"docker.io": "docker", "docker-ce-cli": "docker", "podman": "podman",
+		"git": "git", "gh": "gh", "code": "vscode", "codium": "vscodium", "emacs-nox": "emacs",
+		"neovim": "neovim", "httpie": "httpie",
+	} {
+		if got := ToolForDEB(pkg); !slices.Equal(got, []string{want}) {
+			t.Errorf("ToolForDEB(%q) = %v, want %s", pkg, got, want)
+		}
+	}
+	for _, pkg := range []string{
+		"nodejs-doc", "libnode-dev", "node", "cmdtest", "python3.12-venv", "python3-dev",
+		"python3-pip-whl", "golang-1.24-src", "golang-github-cli-dev", "openjdk-17-doc",
+		"php8.3-common", "docker", "docker-compose-plugin", "podman-docker", "git-man",
+		"swift", "vite", "emacs-common", "neovim-runtime", "liblua5.4-0:amd64",
+	} {
+		if got := ToolForDEB(pkg); len(got) != 0 {
+			t.Errorf("unrelated Debian package %q matched %v", pkg, got)
+		}
+	}
+}
+
 func TestNPMAndFlatpakMapping(t *testing.T) {
 	if got := ToolForNPMPackage("@angular/cli"); !slices.Equal(got, []string{"angular-cli"}) {
 		t.Errorf("@angular/cli -> %v", got)

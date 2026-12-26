@@ -5,8 +5,8 @@ Instructions for coding agents working on **ToolDex**.
 ## Project at a glance
 
 ToolDex is a read-only Go CLI and Bubble Tea TUI that inventories development
-tools installed system-wide or user-globally on Linux, with Fedora/RPM and
-Flatpak as the first-class package sources.
+tools installed system-wide or user-globally on Linux, with Fedora/RPM,
+Debian/Ubuntu/Linux Mint (dpkg), and Flatpak as first-class package sources.
 
 The single static binary supports:
 
@@ -139,8 +139,8 @@ installing a new one. Builds must work with `CGO_ENABLED=0`.
    - stable unique `ID`, display `Name`, valid `Category` from `CategoryOrder`
    - concise `Aliases` for search
    - `Binaries` with safe version arguments and regex when needed
-   - `RPMPatterns`, `FlatpakIDs`, `NPMPackages`, or `JetBrainsCodes` as relevant
-2. Use existing generic probes first: PATH/binaries, RPM, Flatpak, Node global
+   - `RPMPatterns`, `DEBPatterns`, `FlatpakIDs`, `NPMPackages`, or `JetBrainsCodes` as relevant
+2. Use existing generic probes first: PATH/binaries, RPM, dpkg, Flatpak, Node global
    packages, and JetBrains `product-info.json` metadata cover most tools.
 3. If a new install layout truly requires probe code, add it under
    `internal/probe`, use injectable inputs, register it in `internal/scan/scan.go`,

@@ -25,6 +25,18 @@ type Definition struct {
 	// such as nodejs22 without listing every release forever.
 	RPMPatterns []string
 
+	// DEBPatterns match Debian binary package names without a :architecture
+	// qualifier. DEBDefaults names packages that select the distro default
+	// and are redundant when the concrete runtime is also installed.
+	DEBPatterns []string
+	DEBDefaults []string
+
+	// DEBSplit groups same-version components of one installation.
+	DEBSplit bool
+
+	// DEBConflicts provide unrelated executables with the same name.
+	DEBConflicts []string
+
 	// FlatpakIDs are application IDs reported by `flatpak list`.
 	FlatpakIDs []string
 
@@ -79,14 +91,22 @@ const defaultVersionPattern = `(\d+\.\d+(?:\.\d+)?(?:[-.+~][0-9A-Za-z]+)*)`
 var (
 	definitions []Definition
 	compiledRPM map[string][]*regexp.Regexp
+	compiledDEB map[string][]*regexp.Regexp
 )
 
 func init() {
 	definitions = append([]Definition(nil), rawDefinitions...)
 	compiledRPM = make(map[string][]*regexp.Regexp, len(definitions))
+	compiledDEB = make(map[string][]*regexp.Regexp, len(definitions))
 	for _, d := range definitions {
 		for _, pattern := range d.RPMPatterns {
 			compiledRPM[d.ID] = append(compiledRPM[d.ID], regexp.MustCompile(pattern))
+		}
+		for _, pattern := range d.DEBPatterns {
+			compiledDEB[d.ID] = append(compiledDEB[d.ID], regexp.MustCompile(pattern))
+		}
+		for _, name := range d.DEBDefaults {
+			compiledDEB[d.ID] = append(compiledDEB[d.ID], regexp.MustCompile("^"+regexp.QuoteMeta(name)+"$"))
 		}
 	}
 }

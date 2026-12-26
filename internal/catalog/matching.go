@@ -2,14 +2,25 @@ package catalog
 
 import (
 	"regexp"
+	"slices"
 	"strings"
 )
 
 // ToolForRPM returns every catalog tool that claims an installed RPM package.
 func ToolForRPM(pkg string) []string {
+	return toolsForPackage(pkg, compiledRPM)
+}
+
+// ToolForDEB accepts dpkg's architecture-qualified binary package names.
+func ToolForDEB(pkg string) []string {
+	name, _, _ := strings.Cut(pkg, ":")
+	return toolsForPackage(name, compiledDEB)
+}
+
+func toolsForPackage(pkg string, patterns map[string][]*regexp.Regexp) []string {
 	var ids []string
 	for _, d := range definitions {
-		for _, re := range compiledRPM[d.ID] {
+		for _, re := range patterns[d.ID] {
 			if re.MatchString(pkg) {
 				ids = append(ids, d.ID)
 				break
@@ -17,6 +28,18 @@ func ToolForRPM(pkg string) []string {
 		}
 	}
 	return ids
+}
+
+// DEBPackageRole distinguishes default selectors and split components from
+// independent installations such as code and code-insiders.
+func DEBPackageRole(toolID, pkg string) (selector, split bool) {
+	name, _, _ := strings.Cut(pkg, ":")
+	for _, d := range definitions {
+		if d.ID == toolID {
+			return slices.Contains(d.DEBDefaults, name), d.DEBSplit
+		}
+	}
+	return false, false
 }
 
 // ToolForFlatpak returns every catalog tool that claims a Flatpak application.

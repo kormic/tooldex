@@ -151,6 +151,8 @@ func methodLabel(method string) string {
 	switch method {
 	case model.MethodRPMPackage:
 		return "RPM package"
+	case model.MethodDPKGPackage:
+		return "Debian package"
 	case model.MethodFlatpak:
 		return "Flatpak app"
 	case model.MethodVersionMgr:

@@ -2,12 +2,14 @@ package scan
 
 import (
 	"path/filepath"
+	"strings"
 
+	"tooldex/internal/catalog"
 	"tooldex/internal/model"
 )
 
 // mergeInstallations deduplicates records with the same tool + stable key.
-// The first record wins for descriptive fields (RPM evidence, package name,
+// The first record wins for descriptive fields (package evidence, package name,
 // authoritative version); later records only fill gaps such as the binary path
 // discovered by the PATH probe.
 func mergeInstallations(in []model.Installation) []model.Installation {
@@ -53,6 +55,25 @@ func mergeInstallations(in []model.Installation) []model.Installation {
 	return out
 }
 
+// dpkg-query -S can report files from an unpacked, unconfigured package.
+// After a complete -W query every confirmed package has a version. Retain
+// unmatched executables as file evidence only.
+func reconcileDPKGOwners(installs []model.Installation) {
+	for i, rec := range installs {
+		if rec.Manager == "dpkg" && rec.Version == "" && rec.Path != "" {
+			installs[i] = model.Installation{
+				ToolID:   rec.ToolID,
+				Key:      "binary:" + canonical(rec.Path),
+				Manager:  "standalone",
+				Method:   model.MethodStandalone,
+				Path:     rec.Path,
+				Scope:    rec.Scope,
+				Evidence: "Executable without a fully installed Debian package: " + rec.Path,
+			}
+		}
+	}
+}
+
 // removeRedundantStandalones drops a standalone binary record when another,
 // more specific probe already claims the same canonical executable path for
 // the same tool. Example: the active nvm `node` appears in PATH as a standalone
@@ -84,24 +105,31 @@ func removeRedundantStandalones(in []model.Installation) []model.Installation {
 	return out
 }
 
-// coalesceRPMInstallations collapses package records that describe the same
-// installed RPM version through different package names. Fedora commonly
-// splits a metapackage (git) from the package that owns the binary (git-core);
-// both are real RPM packages, but for an inventory of tools they are one
-// installation. The winner is chosen deterministically by the shortest stable
-// key, and its path/evidence fields are filled from the other records.
-func coalesceRPMInstallations(in []model.Installation) []model.Installation {
+// coalescePackageInstallations groups split packages of the same version
+// (e.g. git/git-core on Fedora or openjdk-21-jre/-headless on Debian).
+// Prefer the shortest stable key and keep any discovered binary path.
+func coalescePackageInstallations(in []model.Installation) []model.Installation {
 	type group struct {
-		tool, version, scope string
+		manager, tool, version, scope, arch string
+		selector                            bool
 	}
 	winners := map[group]int{}
 	out := make([]model.Installation, 0, len(in))
 	for _, rec := range in {
-		if rec.Manager != "rpm" || rec.Version == "" {
+		if (rec.Manager != "rpm" && rec.Manager != "dpkg") || rec.Version == "" {
 			out = append(out, rec)
 			continue
 		}
-		g := group{rec.ToolID, rec.Version, rec.Scope}
+		_, arch, _ := strings.Cut(rec.Package, ":")
+		var selector, split bool
+		if rec.Manager == "dpkg" {
+			selector, split = catalog.DEBPackageRole(rec.ToolID, rec.Package)
+			if !selector && !split {
+				out = append(out, rec)
+				continue
+			}
+		}
+		g := group{rec.Manager, rec.ToolID, rec.Version, rec.Scope, arch, selector}
 		if at, ok := winners[g]; ok {
 			cur := &out[at]
 			if len(rec.Key) < len(cur.Key) || (len(rec.Key) == len(cur.Key) && rec.Key < cur.Key) {
@@ -119,6 +147,44 @@ func coalesceRPMInstallations(in []model.Installation) []model.Installation {
 			continue
 		}
 		winners[g] = len(out)
+		out = append(out, rec)
+	}
+	return out
+}
+
+// Debian's default selector (e.g. golang-go) often has a different version
+// from its implementation (golang-1.24-go). Keep the selector as evidence
+// when no implementation was found.
+func removeRedundantDEBDefaults(in []model.Installation) []model.Installation {
+	type group struct{ tool, arch string }
+	count := map[group]int{}
+	paths := map[group]string{}
+	for _, rec := range in {
+		if rec.Manager != "dpkg" {
+			continue
+		}
+		_, arch, _ := strings.Cut(rec.Package, ":")
+		g := group{rec.ToolID, arch}
+		if selector, _ := catalog.DEBPackageRole(rec.ToolID, rec.Package); selector {
+			if rec.Path != "" {
+				paths[g] = rec.Path
+			}
+		} else {
+			count[g]++
+		}
+	}
+	out := in[:0]
+	for _, rec := range in {
+		if rec.Manager == "dpkg" {
+			_, arch, _ := strings.Cut(rec.Package, ":")
+			g := group{rec.ToolID, arch}
+			if selector, _ := catalog.DEBPackageRole(rec.ToolID, rec.Package); count[g] > 0 && selector {
+				continue
+			}
+			if count[g] == 1 && rec.Path == "" {
+				rec.Path = paths[g]
+			}
+		}
 		out = append(out, rec)
 	}
 	return out

@@ -17,12 +17,13 @@ const (
 
 // Installation methods.
 const (
-	MethodRPMPackage = "rpm-package"
-	MethodFlatpak    = "flatpak"
-	MethodVersionMgr = "version-manager"
-	MethodGlobalPkg  = "global-package"
-	MethodStandalone = "standalone"
-	MethodShim       = "shim"
+	MethodRPMPackage  = "rpm-package"
+	MethodDPKGPackage = "dpkg-package"
+	MethodFlatpak     = "flatpak"
+	MethodVersionMgr  = "version-manager"
+	MethodGlobalPkg   = "global-package"
+	MethodStandalone  = "standalone"
+	MethodShim        = "shim"
 )
 
 // Installation scopes.

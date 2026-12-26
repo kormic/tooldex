@@ -111,7 +111,7 @@ func TestSplashAndOverview(t *testing.T) {
 		t.Fatal("new model should be loading")
 	}
 	v := m.View()
-	for _, want := range []string{"ToolDex", "Scanning installed dev tools"} {
+	for _, want := range []string{"ToolDex", "Scanning installed dev tools", "dpkg"} {
 		if !strings.Contains(v, want) {
 			t.Errorf("splash missing %q:\n%s", want, v)
 		}
@@ -138,6 +138,17 @@ func TestSplashAndOverview(t *testing.T) {
 		if !strings.Contains(v, want) {
 			t.Errorf("overview missing %q:\n%s", want, v)
 		}
+	}
+}
+
+func TestDebianPackageDetail(t *testing.T) {
+	tool := model.Tool{ID: "git", Name: "Git", Installations: []model.Installation{{
+		Manager: "dpkg", Method: model.MethodDPKGPackage, Package: "git", Version: "1:2.47.0-1", Scope: model.ScopeSystem,
+	}}}
+	m := loadedModel(t, testSnapshot())
+	view := strings.Join(m.buildDetailLines(tool), "\n")
+	if !toolMatches(tool, "dpkg") || !strings.Contains(view, "Debian package") || !strings.Contains(view, "1:2.47.0-1") {
+		t.Fatalf("Debian package detail:\n%s", view)
 	}
 }
 

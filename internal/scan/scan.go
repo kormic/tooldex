@@ -60,6 +60,7 @@ func Scan(ctx context.Context, opts Options) model.Snapshot {
 	}
 	defs := []probeDef{
 		{"rpm-packages", "RPM package database", func() probe.Result { return probe.RunRPM(ctx, env, host) }},
+		{"dpkg-packages", "Debian package database (dpkg)", func() probe.Result { return probe.RunDPKG(ctx, env, host) }},
 		{"flatpak-apps", "Flatpak applications", func() probe.Result { return probe.RunFlatpak(ctx, env, host) }},
 		{"path-binaries", "Global binaries and PATH", func() probe.Result { return probe.RunPathBinaries(ctx, env, host) }},
 		{"jetbrains-ides", "JetBrains Toolbox and IDE directories", func() probe.Result { return probe.RunJetBrains(env) }},
@@ -97,13 +98,21 @@ func Scan(ctx context.Context, opts Options) model.Snapshot {
 	wg.Wait()
 
 	var all []model.Installation
-	for _, res := range results {
+	var dpkgComplete bool
+	for i, res := range results {
+		if defs[i].id == "dpkg-packages" {
+			dpkgComplete = res.Status == model.StatusComplete
+		}
 		all = append(all, res.Installations...)
 	}
 	installs := mergeInstallations(all)
+	if dpkgComplete {
+		reconcileDPKGOwners(installs)
+	}
 	installs = removeRedundantStandalones(installs)
 	installs = removeSupersededShims(installs)
-	installs = coalesceRPMInstallations(installs)
+	installs = coalescePackageInstallations(installs)
+	installs = removeRedundantDEBDefaults(installs)
 	installs = mergeInstallations(installs)
 
 	// Service state is checked only after correlation so Docker/Ollama

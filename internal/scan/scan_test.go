@@ -208,6 +208,7 @@ func TestScanCorrelatesRPMNVMAndPathEvidence(t *testing.T) {
 		id, status string
 	}{
 		{"rpm-packages", model.StatusComplete},
+		{"dpkg-packages", model.StatusSkipped},
 		{"flatpak-apps", model.StatusSkipped},
 		{"path-binaries", model.StatusComplete},
 		{"jetbrains-ides", model.StatusComplete},
@@ -247,6 +248,114 @@ func TestScanCorrelatesRPMNVMAndPathEvidence(t *testing.T) {
 	}
 	if got := toolByID(t, roundTrip, "git"); len(got.Installations) != 1 || got.Installations[0].Key != "rpm:git:git" {
 		t.Errorf("round-trip git = %+v", got.Installations)
+	}
+}
+
+func TestScanDebianFamily(t *testing.T) {
+	for _, tc := range []struct{ id, like string }{
+		{"debian", ""}, {"ubuntu", "debian"}, {"linuxmint", "ubuntu debian"},
+		{"linuxmint", "debian"}, {"derivative", "ubuntu"},
+	} {
+		t.Run(tc.id+"-"+tc.like, func(t *testing.T) {
+			home := t.TempDir()
+			bin := filepath.Join(home, "bin")
+			target := filepath.Join(home, "jdk", "bin", "java")
+			writeScanFile(t, target, "", 0755)
+			writeScanFile(t, bin+"/git", "", 0755)
+			if err := os.Symlink(target, bin+"/java"); err != nil {
+				t.Fatal(err)
+			}
+			r := newScanFake()
+			r.setPath("apt", "/usr/bin/apt")
+			r.setPath("dpkg", "/usr/bin/dpkg")
+			r.setPath("dpkg-query", "/usr/bin/dpkg-query")
+			r.on("/usr/bin/dpkg-query", []string{"-W", "-f", "${binary:Package}\t${Version}\t${db:Status-Status}\n"}, probe.CmdResult{Stdout: strings.Join([]string{
+				"git\t1:2.43.0-1ubuntu7.2\tinstalled",
+				"default-jre\t2:1.21-75\tinstalled",
+				"openjdk-21-jre-headless\t21.0.6+7-1\tinstalled",
+				"openjdk-21-jdk\t21.0.6+7-1\tinstalled",
+				"openjdk-17-jre-headless\t17.0.14+7-1\tinstalled",
+				"python3\t3.12.3-0ubuntu1\tinstalled",
+				"python3-minimal\t3.12.3-0ubuntu1\tinstalled",
+				"python3.12\t3.12.3-1ubuntu0.4\tinstalled",
+				"python3.12-minimal\t3.12.3-1ubuntu0.4\tinstalled",
+				"nodejs\t18.20.4-1\tconfig-files",
+				"podman\t4.9.3+ds1-1\tinstalled",
+			}, "\n")})
+			r.on("/usr/bin/dpkg-query", []string{"-S", bin + "/java", target, bin + "/git"}, probe.CmdResult{
+				ExitCode: 1, Stdout: "openjdk-21-jre-headless: " + target + "\ngit: " + bin + "/git\n",
+			})
+			snap := Scan(context.Background(), Options{
+				Home: home, Getenv: func(string) string { return "" }, Runner: r, PathDirs: []string{bin},
+				OSRelease: []byte(fmt.Sprintf("ID=%s\nID_LIKE=%q\n", tc.id, tc.like)),
+			})
+			pm := snap.Host.PackageManagers
+			if snap.Host.DistroID != tc.id || len(pm) != 2 || pm[0].ID != "apt" || !pm[0].Native || pm[1].ID != "dpkg" || !pm[1].Native {
+				t.Errorf("host = %+v", snap.Host)
+			}
+			if snap.ProbeRuns[1].ID != "dpkg-packages" || snap.ProbeRuns[1].Status != model.StatusComplete {
+				t.Errorf("probes = %+v", snap.ProbeRuns)
+			}
+			git := toolByID(t, snap, "git").Installations
+			if len(git) != 1 || git[0].Key != "dpkg:git:git" || git[0].Path != bin+"/git" || git[0].Version != "1:2.43.0-1ubuntu7.2" {
+				t.Errorf("git = %+v", git)
+			}
+			java := toolByID(t, snap, "java").Installations
+			if len(java) != 2 || java[0].Version != "17.0.14+7-1" || java[0].Path != "" || java[1].Version != "21.0.6+7-1" || java[1].Path != bin+"/java" {
+				t.Errorf("java = %+v", java)
+			}
+			python := toolByID(t, snap, "python").Installations
+			if len(python) != 1 || python[0].Package != "python3.12" || python[0].Version != "3.12.3-1ubuntu0.4" {
+				t.Errorf("python = %+v", python)
+			}
+			if node := toolByID(t, snap, "node").Installations; len(node) != 0 {
+				t.Errorf("removed nodejs reported as installed: %+v", node)
+			}
+			if podman := toolByID(t, snap, "podman").Installations; len(podman) != 1 || podman[0].ServiceState != model.ServiceDaemonless {
+				t.Errorf("podman = %+v", podman)
+			}
+		})
+	}
+}
+
+func TestCoalesceIndependentPackages(t *testing.T) {
+	in := []model.Installation{
+		{ToolID: "vscode", Manager: "dpkg", Package: "code", Version: "1.99.0"},
+		{ToolID: "vscode", Manager: "dpkg", Package: "code-insiders", Version: "1.99.0"},
+		{ToolID: "java", Manager: "dpkg", Package: "openjdk-17-jre:amd64", Version: "17.0.14"},
+		{ToolID: "java", Manager: "dpkg", Package: "openjdk-17-jre:arm64", Version: "17.0.14"},
+		{ToolID: "java", Manager: "rpm", Package: "java-17-openjdk", Version: "17.0.14"},
+	}
+	if got := coalescePackageInstallations(in); !slices.Equal(in, got) {
+		t.Errorf("independent packages collapsed: %+v", got)
+	}
+}
+
+func TestScanDPKGOwnerWithoutInstalledPackage(t *testing.T) {
+	home := t.TempDir()
+	path := filepath.Join(home, "bin", "git")
+	writeScanFile(t, path, "", 0755)
+	r := newScanFake()
+	r.setPath("dpkg", "/usr/bin/dpkg")
+	r.setPath("dpkg-query", "/usr/bin/dpkg-query")
+	r.on("/usr/bin/dpkg-query", []string{"-S", path}, probe.CmdResult{Stdout: "git: " + path + "\n"})
+	opts := Options{Home: home, Getenv: func(string) string { return "" }, Runner: r, PathDirs: []string{filepath.Dir(path)}}
+	for _, tc := range []struct {
+		name            string
+		list            probe.CmdResult
+		status, manager string
+	}{
+		{"unpacked", probe.CmdResult{Stdout: "git\t2.47.0-1\tunpacked\n"}, model.StatusComplete, "standalone"},
+		{"query failed", probe.CmdResult{ExitCode: 2}, model.StatusFailed, "dpkg"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			r.on("/usr/bin/dpkg-query", []string{"-W", "-f", "${binary:Package}\t${Version}\t${db:Status-Status}\n"}, tc.list)
+			snap := Scan(context.Background(), opts)
+			git := toolByID(t, snap, "git").Installations
+			if snap.ProbeRuns[1].Status != tc.status || len(git) != 1 || git[0].Manager != tc.manager || git[0].Path != path || git[0].Version != "" {
+				t.Errorf("probe = %+v, git = %+v", snap.ProbeRuns[1], git)
+			}
+		})
 	}
 }
 

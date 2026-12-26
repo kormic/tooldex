@@ -131,7 +131,7 @@ func runCommand(ctx context.Context, target string, cmd Command) CmdResult {
 	c.WaitDelay = 250 * time.Millisecond
 
 	stdout := boundedOutput{limit: 64 << 10}
-	if len(cmd.Args) > 0 && (cmd.Args[0] == "-qa" || cmd.Args[0] == "list") {
+	if len(cmd.Args) > 0 && (cmd.Args[0] == "-qa" || cmd.Args[0] == "-W" || cmd.Args[0] == "list") {
 		stdout.limit = 8 << 20
 	}
 	stderr := boundedOutput{limit: 64 << 10}

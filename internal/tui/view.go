@@ -148,7 +148,7 @@ func (m *Model) splashLines(w, h int) []string {
 		block = append(block, styleMuted.Render("Press r to retry, or q to quit."))
 	} else {
 		block = append(block, styleAmber.Render(m.spinnerFrame()+" Scanning installed dev tools…"))
-		block = append(block, styleMuted.Render("RPM · Flatpak · PATH · version managers · global packages"))
+		block = append(block, styleMuted.Render("RPM · dpkg · Flatpak · PATH · version managers · global packages"))
 		block = append(block, "")
 		block = append(block, styleMuted.Render("Project folders, node_modules, and container images are out of scope."))
 	}

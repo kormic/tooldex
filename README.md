@@ -15,9 +15,10 @@ and Lip Gloss, and builds as a single static binary.
   nothing to disk.
 - **System and user-global locations only.** It does not read project
   manifests, lockfiles, `node_modules`, container images, or project folders.
-- **Fedora first.** RPM/DNF package data and Flatpak applications are the
-  first-class package-manager probes. The platform and probe layers are
-  separated so other package managers can be added as adapters later.
+- **Linux package sources.** ToolDex reads the local dpkg database on Debian,
+  Ubuntu, Linux Mint (including LMDE), and other Debian derivatives. It also
+  supports RPM/DNF on Fedora and Flatpak across distributions. The same
+  binary detects available package managers automatically.
 
 ## Catalog
 
@@ -116,11 +117,20 @@ view lists each probe run with its evidence status (`complete`, `partial`,
 | Probe | What it reads |
 | --- | --- |
 | RPM packages | `rpm -qa` and catalog package-name patterns |
+| Debian packages | `dpkg-query -W` for installed packages, including APT installs and local `.deb` files. Preserves Debian epochs and revisions. |
 | Flatpak apps | `flatpak list --app` for catalog application IDs |
-| Global binaries and PATH | Searches known global locations including `~/.local/bin`, `~/.opencode/bin`, `~/.pi/agent/bin`, `~/.claude/local`, `~/.dotnet`, SDKMAN candidates, and JetBrains Toolbox scripts. `PATH` prioritizes known locations; arbitrary extra directories are ignored. `rpm -qf` attributes owned paths to RPM packages. Global Node links, Corepack launchers, version-manager shims, and JetBrains Toolbox launchers are recognized. Remaining executables are reported as standalone installs. |
+| Global binaries and PATH | Searches known global locations including `~/.local/bin`, `~/.opencode/bin`, `~/.pi/agent/bin`, `~/.claude/local`, `~/.dotnet`, SDKMAN candidates, and JetBrains Toolbox scripts. `PATH` prioritizes known locations; arbitrary extra directories are ignored. `rpm -qf` and `dpkg-query -S` identify package owners. Global Node links, Corepack launchers, version-manager shims, and JetBrains Toolbox launchers are recognized. Remaining executables are reported as standalone installs. |
 | JetBrains Toolbox and IDE directories | Reads JetBrains `product-info.json` metadata under Toolbox apps, `~/Applications`, `/opt`, and `/usr/local`. Detects Toolbox-managed and manually installed JetBrains IDEs without launching them. |
 | Node ecosystem | nvm/fnm/asdf/mise/Volta Node runtime directories, each runtime's `lib/node_modules`, plus npm, pnpm, Yarn, and Bun user-global package roots |
 | Services | `systemctl is-active` (system, then `--user` fallback) for Docker and Ollama; Podman is marked `daemonless` |
+
+On Debian-based systems, the **Debian package database (dpkg)** probe reports
+only packages in the `installed` state, including held packages. It ignores
+residual configuration files and unfinished installs. The PATH probe checks
+both launchers and resolved targets so it can identify the selected Java
+alternative, for example. ToolDex groups split packages and prefers concrete
+runtimes over default selectors such as `python3` and `golang-go`. No APT
+index refresh, network access, or elevated privileges are needed.
 
 Version-manager runtimes are discovered from conventional locations and
 environment variables (`NVM_DIR`, `FNM_DIR`, `ASDF_DATA_DIR`, `MISE_DATA_DIR`,
@@ -133,7 +143,7 @@ approved directories under `/usr`, with root-owned targets and directories
 that are not group- or world-writable. Version commands must also be declared
 in the catalog. Node package managers use metadata to avoid launching Corepack
 shims. Commands run from `/` with a fixed search path, a limited environment,
-timeouts and output limits. RPM and Flatpak failures omit raw stderr.
+timeouts and output limits. RPM, dpkg, and Flatpak failures omit raw stderr.
 
 Probes run concurrently and never abort the whole scan. A failure is recorded
 as a failed/partial probe with its error rather than hiding other results.
@@ -196,7 +206,8 @@ Design rules that keep future history/diffing possible:
 
 - `installation.key` is a stable installation identity; **version is not part
   of the key**, so an in-place upgrade keeps the same key. Examples:
-  `rpm:<tool>:<package>`, `flatpak:<tool>:<app-id>:<installation>`,
+  `rpm:<tool>:<package>`, `dpkg:<tool>:<binary-package>` (including the
+  `:architecture` qualifier when supplied by dpkg), `flatpak:<tool>:<app-id>:<installation>`,
   `node-runtime:<manager>:<canonical root>`,
   `node-global:<canonical package dir>`, `binary:<canonical path>`,
   `shim:<tool>:<manager>:<canonical shim>`, `corepack-shim:<canonical target>`,
@@ -208,7 +219,7 @@ Design rules that keep future history/diffing possible:
   uninstalls.
 - Empty lists are encoded as `[]`, not `null`, and `tools` is always the full
   catalog in stable order.
-- `scope` is `system` or `user`. `method` is one of `rpm-package`, `flatpak`,
+- `scope` is `system` or `user`. `method` is one of `rpm-package`, `dpkg-package`, `flatpak`,
   `version-manager`, `global-package`, `standalone`, or `shim`.
 - Service state is attached to installations for Docker, Ollama, and Podman
   (`running`, `stopped`, `unknown`, `daemonless`).
@@ -227,7 +238,7 @@ internal/tui         Bubble Tea model, search/filter/scroll, Lip Gloss views
 
 `probe.Runner` abstracts command execution, and `platform.Detect` takes
 injectable inputs, so tests run without touching the host. Tests use fake
-runners and temporary filesystem fixtures to cover RPM/Flatpak mapping,
+runners and temporary filesystem fixtures to cover RPM/dpkg/Flatpak mapping,
 PATH/node_modules/corepack detection, version-manager runtime scanning,
 JetBrains metadata, service state, scan correlation, and TUI behavior.
 
@@ -252,8 +263,8 @@ instructions, including Go and Bubble Tea conventions.
 
 ## Known limits
 
-- Only RPM and Flatpak are implemented as package-database probes; other
-  distro package managers are detected on the host but not yet queried.
+- Package-database probes cover RPM, dpkg, and Flatpak. Other managers such
+  as Snap are detected on the host but their databases are not queried.
 - Project-local installations, container images, and non-Node language
   ecosystem package directories (e.g. `pip --user` site-packages, Cargo
   registry crates) are intentionally out of scope. Language runtimes and

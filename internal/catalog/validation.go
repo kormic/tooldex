@@ -30,6 +30,11 @@ func Validate() error {
 				return fmt.Errorf("tool %q RPM pattern %q: %w", d.ID, pattern, err)
 			}
 		}
+		for _, pattern := range d.DEBPatterns {
+			if _, err := regexp.Compile(pattern); err != nil {
+				return fmt.Errorf("tool %q DEB pattern %q: %w", d.ID, pattern, err)
+			}
+		}
 		for _, b := range d.Binaries {
 			if b.Name == "" {
 				return fmt.Errorf("tool %q has a binary with no name", d.ID)

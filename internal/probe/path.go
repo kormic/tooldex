@@ -34,6 +34,11 @@ const ownerQueryTimeout = 2000 * time.Millisecond
 // Node package; remaining executables are standalone or version-manager shims.
 func RunPathBinaries(ctx context.Context, env *Env, host model.Host) Result {
 	candidates := collectPathCandidates(env)
+	var res Result
+	owners, err := dpkgOwners(ctx, env, host, candidates)
+	if err != nil {
+		res.addNote(err.Error())
+	}
 	rpmPath := ""
 	if _, ok := platform.Manager(host, "rpm"); ok {
 		if p, err := env.Runner.LookPath("rpm"); err == nil {
@@ -55,7 +60,7 @@ func RunPathBinaries(ctx context.Context, env *Env, host model.Host) Result {
 			case <-ctx.Done():
 				return
 			}
-			outcomes <- processPathCandidate(ctx, env, rpmPath, c)
+			outcomes <- processPathCandidate(ctx, env, rpmPath, owners, c)
 		}()
 	}
 	go func() {
@@ -63,7 +68,6 @@ func RunPathBinaries(ctx context.Context, env *Env, host model.Host) Result {
 		close(outcomes)
 	}()
 
-	var res Result
 	for out := range outcomes {
 		res.Installations = append(res.Installations, out.installs...)
 		for _, n := range out.notes {
@@ -136,7 +140,7 @@ func isLocalEnvironment(path string) bool {
 	return strings.Contains(path+"/", "/.venv/") || strings.Contains(path+"/", "/venv/")
 }
 
-func processPathCandidate(ctx context.Context, env *Env, rpmPath string, c pathCandidate) (out candidateOutcome) {
+func processPathCandidate(ctx context.Context, env *Env, rpmPath string, dpkgOwners map[string]string, c pathCandidate) (out candidateOutcome) {
 	if ctx.Err() != nil {
 		return candidateOutcome{}
 	}
@@ -144,10 +148,27 @@ func processPathCandidate(ctx context.Context, env *Env, rpmPath string, c pathC
 	var notes []string
 	defer func() { out.notes = append(out.notes, notes...) }()
 
-	// 1. A distro package owns this executable path. This wins over symlink
-	// inspection so RPM-managed npm/tsc/ng are not double-counted as manual
-	// global Node packages. The RPM probe emits the same key, and the scanner
-	// merges the path into that installation.
+	// 1. Package evidence takes precedence over global Node links. Prefer the
+	// concrete runtime over the default symlink (e.g. python3 -> python3.13).
+	for _, path := range []string{c.canonical, c.found} {
+		owner := dpkgOwners[path]
+		if owner == "" {
+			continue
+		}
+		// Some Debian packages provide unrelated commands with the same name.
+		if name, _, _ := strings.Cut(owner, ":"); containsString(c.tool.DEBConflicts, name) {
+			return candidateOutcome{}
+		}
+		ids := catalog.ToolForDEB(owner)
+		if containsString(ids, c.tool.ID) {
+			in := dpkgInstallation(c.tool.ID, owner)
+			in.Path = c.found
+			return candidateOutcome{installs: []model.Installation{in}}
+		}
+		if containsString(ids, "corepack") && (c.tool.ID == "pnpm" || c.tool.ID == "yarn" || c.tool.ID == "npm") {
+			return candidateOutcome{installs: []model.Installation{corepackShim(c.tool, c.found, c.canonical, scope, "Corepack shim provided by Debian package "+owner)}}
+		}
+	}
 	if rpmPath != "" {
 		owner, ownerVersion, err := rpmQueryFile(ctx, env, rpmPath, c.found)
 		if err != nil {
