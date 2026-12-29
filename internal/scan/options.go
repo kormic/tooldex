@@ -12,6 +12,7 @@ import (
 
 // Options configures a scan. Use DefaultOptions and override fields in tests.
 type Options struct {
+	OS            string
 	Home          string
 	Getenv        func(string) string
 	Runner        probe.Runner
@@ -29,10 +30,14 @@ type Options struct {
 // machine or requires elevated privileges.
 func DefaultOptions() Options {
 	home, _ := os.UserHomeDir()
-	osRelease, _ := os.ReadFile("/etc/os-release")
 	hostname, _ := os.Hostname()
-	kernelBytes, _ := os.ReadFile("/proc/sys/kernel/osrelease")
+	var osRelease, kernelBytes []byte
+	if runtime.GOOS == "linux" {
+		osRelease, _ = os.ReadFile("/etc/os-release")
+		kernelBytes, _ = os.ReadFile("/proc/sys/kernel/osrelease")
+	}
 	return Options{
+		OS:            runtime.GOOS,
 		Home:          home,
 		Getenv:        os.Getenv,
 		Runner:        probe.ExecRunner{},
@@ -48,6 +53,10 @@ func DefaultOptions() Options {
 // DefaultPathDirs uses PATH only to order known global locations. Shells
 // and package scripts routinely prepend project-local directories to PATH.
 func DefaultPathDirs(home string, getenv func(string) string, includeSystem bool) []string {
+	return defaultPathDirsForOS(home, getenv, includeSystem, runtime.GOOS)
+}
+
+func defaultPathDirsForOS(home string, getenv func(string) string, includeSystem bool, operatingSystem string) []string {
 	if getenv == nil {
 		getenv = os.Getenv
 	}
@@ -104,6 +113,9 @@ func DefaultPathDirs(home string, getenv func(string) string, includeSystem bool
 	pnpmHome := expand(getenv("PNPM_HOME"))
 	if pnpmHome == "" {
 		pnpmHome = filepath.Join(home, ".local", "share", "pnpm")
+		if operatingSystem == "darwin" {
+			pnpmHome = filepath.Join(home, "Library", "pnpm")
+		}
 	}
 	for _, p := range []string{
 		filepath.Join(home, ".local", "bin"),
@@ -139,14 +151,18 @@ func DefaultPathDirs(home string, getenv func(string) string, includeSystem bool
 	}
 
 	if includeSystem {
-		for _, p := range []string{
+		systemDirs := []string{
 			"/usr/local/bin",
 			"/usr/local/go/bin",
 			"/usr/local/cargo/bin",
 			"/usr/bin",
 			"/snap/bin",
 			"/home/linuxbrew/.linuxbrew/bin",
-		} {
+		}
+		if operatingSystem == "darwin" {
+			systemDirs = []string{"/usr/bin", "/usr/local/bin", "/usr/local/sbin", "/usr/local/go/bin", "/opt/homebrew/bin", "/opt/homebrew/sbin"}
+		}
+		for _, p := range systemDirs {
 			add(p)
 		}
 	}

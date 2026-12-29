@@ -143,6 +143,9 @@ func discoverNodeRuntimes(env *Env, res *Result) []nodeRuntime {
 		filepath.Join(env.xdgDataHome(), "fnm"),
 		filepath.Join(env.Home, ".fnm"),
 	)
+	if env.OS == "darwin" {
+		fnmBases = uniquePaths(append(fnmBases, filepath.Join(env.Home, "Library", "Application Support", "fnm"))...)
+	}
 	fnmLayout := func(entry string) string {
 		nested := filepath.Join(entry, "installation")
 		if isDir(nested) {

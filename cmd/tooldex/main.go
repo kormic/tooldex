@@ -1,4 +1,4 @@
-// Command tooldex inventories globally installed development tools on Linux.
+// Command tooldex inventories globally installed development tools.
 package main
 
 import (

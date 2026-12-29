@@ -7,6 +7,9 @@ Instructions for coding agents working on **ToolDex**.
 ToolDex is a read-only Go CLI and Bubble Tea TUI that inventories development
 tools installed system-wide or user-globally on Linux, with Fedora/RPM,
 Debian/Ubuntu/Linux Mint (dpkg), and Flatpak as first-class package sources.
+Experimental macOS support covers host metadata, global binaries, and the Node
+ecosystem. Homebrew package inventory, app bundles, and launchd service checks
+are not implemented yet.
 
 The single static binary supports:
 
@@ -37,7 +40,8 @@ switching actions.
   state values are `running`, `stopped`, `unknown`, and `daemonless`.
 - **No accidental execution.** Version commands must be catalog-declared and
   run with a hard timeout. Corepack shims must never be executed. Prefer reading
-  package/install metadata over running a tool.
+  package/install metadata over running a tool. On macOS, PATH discovery is
+  metadata-only; never execute Apple tool launchers or discovered binaries.
 - **Empty JSON slices, not `null`.** `tools`, `installations`, `package_managers`,
   and other list fields must remain stable and self-contained.
 - **Catalog is data, not discovery logic.** Add tools to

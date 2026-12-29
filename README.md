@@ -1,11 +1,11 @@
 # ToolDex
 
-ToolDex is a read-only Linux TUI and JSON snapshot tool that answers one
+ToolDex is a read-only TUI and JSON snapshot tool that answers one
 question: **which development tools are installed system-wide or user-globally
 on this machine, and how?**
 
 It is written in Go with [Bubble Tea](https://github.com/charmbracelet/bubbletea)
-and Lip Gloss, and builds as a single static binary.
+and Lip Gloss, and builds as a single binary with CGO disabled.
 
 ## Scope (v1)
 
@@ -19,6 +19,13 @@ and Lip Gloss, and builds as a single static binary.
   Ubuntu, Linux Mint (including LMDE), and other Debian derivatives. It also
   supports RPM/DNF on Fedora and Flatpak across distributions. The same
   binary detects available package managers automatically.
+- **Experimental macOS support.** Host metadata and global binary and Node
+  locations are scanned; Homebrew formulae and casks, app bundles, and launchd
+  services are not yet inventoried. Homebrew-linked binaries can appear as
+  standalone installations. Apple tool launchers such as `/usr/bin/git`,
+  `/usr/bin/swift`, `/usr/bin/python3`, and `/usr/bin/java` are omitted because
+  their presence does not verify that the underlying tool is installed.
+  Docker, Podman, and Ollama service states are unknown on macOS.
 
 ## Catalog
 
@@ -50,6 +57,8 @@ dev tools.
 ## Install and build
 
 Requires Go 1.24 or newer.
+On macOS, `architecture` describes the executable, so it can be `amd64` under
+Rosetta. The minimum macOS runtime version has not yet been verified.
 
 ```sh
 make build          # produces bin/tooldex
@@ -116,13 +125,19 @@ view lists each probe run with its evidence status (`complete`, `partial`,
 
 | Probe | What it reads |
 | --- | --- |
-| RPM packages | `rpm -qa` and catalog package-name patterns |
-| Debian packages | `dpkg-query -W` for installed packages, including APT installs and local `.deb` files. Preserves Debian epochs and revisions. |
-| Flatpak apps | `flatpak list --app` for catalog application IDs |
+| macOS host metadata | `/usr/bin/sw_vers -productVersion` and `/usr/bin/uname -r` |
+| RPM packages (Linux) | `rpm -qa` and catalog package-name patterns |
+| Debian packages (Linux) | `dpkg-query -W` for installed packages, including APT installs and local `.deb` files. Preserves Debian epochs and revisions. |
+| Flatpak apps (Linux) | `flatpak list --app` for catalog application IDs |
 | Global binaries and PATH | Searches known global locations including `~/.local/bin`, `~/.opencode/bin`, `~/.pi/agent/bin`, `~/.claude/local`, `~/.dotnet`, SDKMAN candidates, and JetBrains Toolbox scripts. `PATH` prioritizes known locations; arbitrary extra directories are ignored. `rpm -qf` and `dpkg-query -S` identify package owners. Global Node links, Corepack launchers, version-manager shims, and JetBrains Toolbox launchers are recognized. Remaining executables are reported as standalone installs. |
 | JetBrains Toolbox and IDE directories | Reads JetBrains `product-info.json` metadata under Toolbox apps, `~/Applications`, `/opt`, and `/usr/local`. Detects Toolbox-managed and manually installed JetBrains IDEs without launching them. |
 | Node ecosystem | nvm/fnm/asdf/mise/Volta Node runtime directories, each runtime's `lib/node_modules`, plus npm, pnpm, Yarn, and Bun user-global package roots |
-| Services | `systemctl is-active` (system, then `--user` fallback) for Docker and Ollama; Podman is marked `daemonless` |
+| Services | On Linux, `systemctl is-active` (system, then `--user` fallback) for Docker and Ollama; Podman is marked `daemonless`. On macOS, the probe is skipped and service states are `unknown`. |
+
+On macOS, PATH discovery includes `bin` and `sbin` under both `/opt/homebrew`
+and `/usr/local`. Discovered executables are not run for version checks. The
+Node probe also checks npm's global package directories under both prefixes,
+`~/Library/pnpm`, and fnm runtimes in `~/Library/Application Support/fnm`.
 
 On Debian-based systems, the **Debian package database (dpkg)** probe reports
 only packages in the `installed` state, including held packages. It ignores
@@ -212,7 +227,9 @@ Design rules that keep future history/diffing possible:
   `node-global:<canonical package dir>`, `binary:<canonical path>`,
   `shim:<tool>:<manager>:<canonical shim>`, `corepack-shim:<canonical target>`,
   `jetbrains:<tool>:<canonical app dir>`,
-  `jetbrains-toolbox:<tool>:<canonical channel dir>`.
+  `jetbrains-toolbox:<tool>:<canonical channel dir>`. On macOS, executables
+  linked from a standard Homebrew `bin` or `sbin` directory into the same
+  prefix's `Cellar` use `binary:<link path>` so keg upgrades keep the same key.
 - `probe_runs` records whether a probe's evidence was complete. A future diff
   must only infer that an installation disappeared when both snapshots have
   complete evidence for the relevant source; failed probes are not

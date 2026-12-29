@@ -14,6 +14,15 @@ import (
 // whether service state could be determined reliably.
 func RunServices(ctx context.Context, env *Env, host model.Host, installs []model.Installation) (Result, []model.Installation) {
 	updated := append([]model.Installation(nil), installs...)
+	if env.OS == "darwin" {
+		for i := range updated {
+			switch updated[i].ToolID {
+			case "docker", "ollama", "podman":
+				updated[i].ServiceState = model.ServiceUnknown
+			}
+		}
+		return Result{Status: model.StatusSkipped, Notes: []string{"macOS service state is not yet checked"}}, updated
+	}
 	needSystemctl := false
 	for i := range updated {
 		switch updated[i].ToolID {

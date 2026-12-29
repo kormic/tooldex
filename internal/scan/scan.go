@@ -35,22 +35,30 @@ func Scan(ctx context.Context, opts Options) model.Snapshot {
 	}
 	scannedAt := opts.Now()
 	if opts.PathDirs == nil {
-		opts.PathDirs = DefaultPathDirs(opts.Home, opts.Getenv, opts.IncludeSystem)
+		opts.PathDirs = defaultPathDirsForOS(opts.Home, opts.Getenv, opts.IncludeSystem, opts.OS)
 	}
 
 	env := &probe.Env{
+		OS:            opts.OS,
 		Home:          opts.Home,
 		Getenv:        opts.Getenv,
 		Runner:        opts.Runner,
 		PathDirs:      opts.PathDirs,
 		IncludeSystem: opts.IncludeSystem,
 	}
+	productVersion := ""
+	var hostResult probe.Result
+	if opts.OS == "darwin" {
+		productVersion, opts.Kernel, hostResult = probe.RunDarwinHost(ctx, env)
+	}
 	host := platform.Detect(platform.Options{
-		LookPath:     opts.Runner.LookPath,
-		OSRelease:    opts.OSRelease,
-		Hostname:     opts.Hostname,
-		Architecture: opts.Architecture,
-		Kernel:       opts.Kernel,
+		OS:             opts.OS,
+		ProductVersion: productVersion,
+		LookPath:       opts.Runner.LookPath,
+		OSRelease:      opts.OSRelease,
+		Hostname:       opts.Hostname,
+		Architecture:   opts.Architecture,
+		Kernel:         opts.Kernel,
 	})
 
 	type probeDef struct {
@@ -58,14 +66,20 @@ func Scan(ctx context.Context, opts Options) model.Snapshot {
 		name string
 		fn   func() probe.Result
 	}
-	defs := []probeDef{
-		{"rpm-packages", "RPM package database", func() probe.Result { return probe.RunRPM(ctx, env, host) }},
-		{"dpkg-packages", "Debian package database (dpkg)", func() probe.Result { return probe.RunDPKG(ctx, env, host) }},
-		{"flatpak-apps", "Flatpak applications", func() probe.Result { return probe.RunFlatpak(ctx, env, host) }},
-		{"path-binaries", "Global binaries and PATH", func() probe.Result { return probe.RunPathBinaries(ctx, env, host) }},
-		{"jetbrains-ides", "JetBrains Toolbox and IDE directories", func() probe.Result { return probe.RunJetBrains(env) }},
-		{"node-ecosystem", "Node runtimes, version managers, and global packages", func() probe.Result { return probe.RunNodeEcosystem(env) }},
+	defs := []probeDef{}
+	if opts.OS == "darwin" {
+		defs = append(defs, probeDef{"host-metadata", "macOS host metadata", func() probe.Result { return hostResult }})
+	} else {
+		defs = append(defs,
+			probeDef{"rpm-packages", "RPM package database", func() probe.Result { return probe.RunRPM(ctx, env, host) }},
+			probeDef{"dpkg-packages", "Debian package database (dpkg)", func() probe.Result { return probe.RunDPKG(ctx, env, host) }},
+			probeDef{"flatpak-apps", "Flatpak applications", func() probe.Result { return probe.RunFlatpak(ctx, env, host) }})
 	}
+	defs = append(defs,
+		probeDef{"path-binaries", "Global binaries and PATH", func() probe.Result { return probe.RunPathBinaries(ctx, env, host) }},
+		probeDef{"jetbrains-ides", "JetBrains Toolbox and IDE directories", func() probe.Result { return probe.RunJetBrains(env) }},
+		probeDef{"node-ecosystem", "Node runtimes, version managers, and global packages", func() probe.Result { return probe.RunNodeEcosystem(env) }},
+	)
 
 	results := make([]probe.Result, len(defs))
 	runs := make([]model.ProbeRun, len(defs))
@@ -111,8 +125,10 @@ func Scan(ctx context.Context, opts Options) model.Snapshot {
 	}
 	installs = removeRedundantStandalones(installs)
 	installs = removeSupersededShims(installs)
-	installs = coalescePackageInstallations(installs)
-	installs = removeRedundantDEBDefaults(installs)
+	if opts.OS != "darwin" {
+		installs = coalescePackageInstallations(installs)
+		installs = removeRedundantDEBDefaults(installs)
+	}
 	installs = mergeInstallations(installs)
 
 	// Service state is checked only after correlation so Docker/Ollama

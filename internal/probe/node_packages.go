@@ -98,6 +98,9 @@ func scanGlobalNodePackages(env *Env, res *Result) {
 	// pnpm global package roots: <data>/pnpm/global/<store-version>/node_modules
 	pnpmBase := expandHome(env, env.getenv("PNPM_HOME"))
 	pnpmBases := []string{filepath.Join(env.xdgDataHome(), "pnpm", "global")}
+	if env.OS == "darwin" {
+		pnpmBases = append(pnpmBases, filepath.Join(env.Home, "Library", "pnpm", "global"))
+	}
 	if pnpmBase != "" {
 		pnpmBases = append(pnpmBases, filepath.Join(pnpmBase, "global"))
 	}
@@ -123,6 +126,9 @@ func scanGlobalNodePackages(env *Env, res *Result) {
 	// installs normally land across distros.
 	if env.IncludeSystem {
 		addDir("/usr/local/lib/node_modules", "npm")
+		if env.OS == "darwin" {
+			addDir("/opt/homebrew/lib/node_modules", "npm")
+		}
 	}
 
 	seenDirs := map[string]bool{}

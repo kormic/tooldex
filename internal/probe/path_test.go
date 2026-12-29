@@ -6,6 +6,7 @@ import (
 	"path/filepath"
 	"testing"
 
+	"tooldex/internal/catalog"
 	"tooldex/internal/model"
 )
 
@@ -31,6 +32,58 @@ func TestRunPathBinariesStandaloneAndVersion(t *testing.T) {
 	canon := canonicalPath(denoPath)
 	if in.Key != "binary:"+canon || in.Version != "2.3.1" || in.Manager != "standalone" || in.Method != model.MethodStandalone || in.Scope != model.ScopeUser || in.Path != denoPath {
 		t.Errorf("deno install = %+v", in)
+	}
+}
+
+func TestAppleToolStubPaths(t *testing.T) {
+	for _, name := range []string{"python3", "java", "git", "swift"} {
+		if !isAppleToolStub(filepath.Join("/usr/bin", name)) {
+			t.Errorf("Apple launcher %s should be excluded", name)
+		}
+		for _, dir := range []string{"/opt/homebrew/bin", "/usr/local/bin"} {
+			path := filepath.Join(dir, name)
+			if isAppleToolStub(path) {
+				t.Errorf("independent installation %s should be included", path)
+			}
+		}
+	}
+}
+
+func TestDarwinHomebrewStandaloneKeys(t *testing.T) {
+	ctx := context.Background()
+	env := &Env{OS: "darwin", Runner: newFakeRunner()}
+	for _, prefix := range []string{"/opt/homebrew", "/usr/local"} {
+		for _, dir := range []string{"bin", "sbin"} {
+			link := filepath.Join(prefix, dir, "git")
+			for _, version := range []string{"2.49.0", "2.50.0"} {
+				candidate := pathCandidate{
+					tool:      catalog.Definition{ID: "git"},
+					found:     link,
+					canonical: filepath.Join(prefix, "Cellar", "git", version, dir, "git"),
+				}
+				got := processPathCandidate(ctx, env, "", nil, candidate).installs
+				wantKey := "binary:" + link
+				if len(got) != 1 || got[0].Key != wantKey {
+					t.Errorf("installations for %s resolving to %s = %+v, want key %s", link, candidate.canonical, got, wantKey)
+				}
+			}
+		}
+	}
+}
+
+func TestStandaloneKeyKeepsCanonicalPathOutsideDarwinHomebrew(t *testing.T) {
+	tests := []struct {
+		os, found, canonical string
+	}{
+		{"linux", "/usr/local/bin/git", "/usr/local/Cellar/git/2.50.0/bin/git"},
+		{"darwin", "/usr/local/bin/git", "/opt/homebrew/Cellar/git/2.50.0/bin/git"},
+		{"darwin", "/opt/homebrew/bin/git", "/opt/homebrew/Cellar-backup/git/2.50.0/bin/git"},
+		{"darwin", "/Users/test/bin/git", "/opt/homebrew/Cellar/git/2.50.0/bin/git"},
+	}
+	for _, tt := range tests {
+		if got := standaloneKeyPath(tt.os, pathCandidate{found: tt.found, canonical: tt.canonical}); got != tt.canonical {
+			t.Errorf("%s key path for %s = %s, want %s", tt.os, tt.found, got, tt.canonical)
+		}
 	}
 }
 

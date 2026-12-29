@@ -14,11 +14,13 @@ import (
 
 // Options supplies the host-dependent operations so Detect is testable.
 type Options struct {
-	LookPath     func(string) (string, error)
-	OSRelease    []byte
-	Hostname     string
-	Architecture string
-	Kernel       string
+	OS             string
+	ProductVersion string
+	LookPath       func(string) (string, error)
+	OSRelease      []byte
+	Hostname       string
+	Architecture   string
+	Kernel         string
 }
 
 type managerDef struct {
@@ -42,6 +44,9 @@ var managerDefs = []managerDef{
 
 // Detect builds host metadata from os-release and available commands.
 func Detect(opts Options) model.Host {
+	if opts.OS == "darwin" {
+		return model.Host{Hostname: opts.Hostname, Distro: "macOS", DistroID: "macos", VersionID: opts.ProductVersion, Architecture: opts.Architecture, Kernel: opts.Kernel, PackageManagers: []model.PackageManager{}}
+	}
 	fields := ParseOSRelease(opts.OSRelease)
 	id := fields["ID"]
 	pretty := fields["PRETTY_NAME"]

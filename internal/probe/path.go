@@ -114,10 +114,18 @@ func collectPathCandidates(env *Env) []pathCandidate {
 		for _, bin := range tool.Binaries {
 			for _, dir := range dirs {
 				found := filepath.Join(dir, bin.Name)
+				// Apple's developer-tool launchers can prompt for CLT installation
+				// and are not evidence that the underlying tool is present.
+				if env.OS == "darwin" && isAppleToolStub(found) {
+					continue
+				}
 				if !isExecutableFile(found) {
 					continue
 				}
 				canon := canonicalPath(found)
+				if env.OS == "darwin" && isAppleToolStub(canon) {
+					continue
+				}
 				if isLocalEnvironment(canon) {
 					continue
 				}
@@ -134,6 +142,17 @@ func collectPathCandidates(env *Env) []pathCandidate {
 		}
 	}
 	return out
+}
+
+func isAppleToolStub(path string) bool {
+	if filepath.Dir(path) != "/usr/bin" {
+		return false
+	}
+	switch filepath.Base(path) {
+	case "git", "swift", "python3", "java", "clang", "clang++", "gcc", "g++", "make", "lldb", "svn":
+		return true
+	}
+	return false
 }
 
 func isLocalEnvironment(path string) bool {
@@ -248,7 +267,7 @@ func processPathCandidate(ctx context.Context, env *Env, rpmPath string, dpkgOwn
 	}
 	return candidateOutcome{installs: []model.Installation{{
 		ToolID:   c.tool.ID,
-		Key:      "binary:" + c.canonical,
+		Key:      "binary:" + standaloneKeyPath(env.OS, c),
 		Version:  version,
 		Manager:  "standalone",
 		Method:   model.MethodStandalone,
@@ -258,7 +277,26 @@ func processPathCandidate(ctx context.Context, env *Env, rpmPath string, dpkgOwn
 	}}}
 }
 
+// Homebrew retargets its bin and sbin links on upgrade. Use the link as the
+// identity while retaining the resolved keg path for evidence and deduplication.
+func standaloneKeyPath(operatingSystem string, c pathCandidate) string {
+	if operatingSystem == "darwin" {
+		dir := filepath.Dir(c.found)
+		switch dir {
+		case "/opt/homebrew/bin", "/opt/homebrew/sbin", "/usr/local/bin", "/usr/local/sbin":
+			cellar := filepath.Join(filepath.Dir(dir), "Cellar")
+			if isWithin(c.canonical, cellar) {
+				return c.found
+			}
+		}
+	}
+	return c.canonical
+}
+
 func runDeclaredVersion(ctx context.Context, env *Env, c pathCandidate) string {
+	if env.OS == "darwin" {
+		return ""
+	}
 	// Corepack can also install wrapper scripts with no identifying symlink.
 	switch c.tool.ID {
 	case "npm", "pnpm", "yarn":

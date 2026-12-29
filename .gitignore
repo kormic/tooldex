@@ -21,6 +21,9 @@
 /snapshot*.json
 /tooldex*.json
 
+# Local temporary files
+/tmp/
+
 # Editor, OS, and log files
 .idea/
 .vscode/

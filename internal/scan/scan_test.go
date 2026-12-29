@@ -441,7 +441,7 @@ func TestDefaultPathDirs(t *testing.T) {
 		"PNPM_HOME":    "/opt/pnpm-home",
 	}
 	getenv := func(k string) string { return vars[k] }
-	dirs := DefaultPathDirs(home, getenv, true)
+	dirs := defaultPathDirsForOS(home, getenv, true, "linux")
 
 	if len(dirs) < 4 || dirs[0] != "/usr/bin" {
 		t.Fatalf("known PATH entries should come first: %v", dirs)
@@ -480,7 +480,7 @@ func TestDefaultPathDirs(t *testing.T) {
 		seen[d] = true
 	}
 
-	noSystem := DefaultPathDirs(home, getenv, false)
+	noSystem := defaultPathDirsForOS(home, getenv, false, "linux")
 	if slices.Contains(noSystem, "/usr/local/bin") || slices.Contains(noSystem, "/snap/bin") {
 		t.Errorf("includeSystem=false still added system dirs: %v", noSystem)
 	}

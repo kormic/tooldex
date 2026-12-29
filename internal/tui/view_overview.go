@@ -57,7 +57,7 @@ func (m *Model) buildOverviewLines(w int) []string {
 		inner := max(10, w-4)
 		hostName := host.Distro
 		if hostName == "" {
-			hostName = "Unknown Linux"
+			hostName = "Unknown OS"
 		}
 		hostLines := []string{
 			styleAccentB.Render(truncatePlain(hostName, inner)),

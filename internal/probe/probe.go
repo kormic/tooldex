@@ -9,6 +9,7 @@ import (
 
 // Env is the injectable environment every probe receives.
 type Env struct {
+	OS            string
 	Home          string
 	Getenv        func(string) string
 	Runner        Runner
